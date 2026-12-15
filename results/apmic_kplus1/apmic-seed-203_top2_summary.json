@@ -1,0 +1,12 @@
+{
+  "run_name": "apmic-seed-203",
+  "adapter": "adapters\\apmic-12b-dental-kplus1-clean-seed-203-best-acc",
+  "n_in_scope": 142,
+  "in_scope_top1": 114,
+  "in_scope_top2": 133,
+  "in_scope_top1_acc": 0.8028,
+  "in_scope_top2_acc": 0.9366,
+  "n_oos": 400,
+  "oos_recall_top1": 0.9575,
+  "oos_recall_top2": 0.975
+}

@@ -1,0 +1,110 @@
+{
+  "started": "2026-12-11T03:31:25",
+  "checks": {
+    "system_prompt_sha256": "feeb143d31ddc7c6e87cb5489dd488db3c9f4f19bc2307e236d97ced2037e91d",
+    "system_prompt_same_as_online": true,
+    "labels": [
+      "家庭牙科",
+      "牙周病科",
+      "牙髓病科",
+      "口腔顎面外科",
+      "齒顎矯正科",
+      "贋復假牙科",
+      "特殊需求牙科",
+      "一般行政/櫃檯事務",
+      "OTHER"
+    ],
+    "labels_same_order_as_online": true,
+    "base_dir": "<local path removed>",
+    "adapter_dir": "<local path removed>"
+  },
+  "method": "confidence_kplus1.score_case 同法：9 次完整 forward、只加總科名 token log-prob（不除以 token 數）、softmax、穩定排序取前兩名（含 OTHER）",
+  "labels": "gold＝套 data/label_corrections.jsonl 4 筆；*_raw_labels＝未修正原標",
+  "versions": {
+    "torch": "2.11.0+cu128",
+    "transformers": "4.55.4",
+    "bitsandbytes": "0.47.0",
+    "peft": "0.18.1",
+    "gpu": "NVIDIA GeForce RTX 5080"
+  },
+  "warnings": [],
+  "load_seconds": 54.2,
+  "compression_untuned": {
+    "linear4bit": 498,
+    "allocated_gib": 7.663,
+    "reserved_gib": 7.922
+  },
+  "equiv_max_abs_diff_vs_score_case": 0.0,
+  "untuned": {
+    "n_in_scope": 142,
+    "in_scope_top1": 95,
+    "in_scope_top2": 111,
+    "in_scope_top1_raw_labels": 95,
+    "in_scope_top2_raw_labels": 112,
+    "in_scope_top1_acc": 0.669,
+    "in_scope_frr_top1": 4,
+    "in_scope_frr_top2": 36,
+    "in_scope_top1_by_gold": {
+      "家庭牙科": [
+        7,
+        16
+      ],
+      "牙周病科": [
+        21,
+        21
+      ],
+      "牙髓病科": [
+        12,
+        21
+      ],
+      "口腔顎面外科": [
+        15,
+        22
+      ],
+      "齒顎矯正科": [
+        19,
+        21
+      ],
+      "贋復假牙科": [
+        17,
+        21
+      ],
+      "特殊需求牙科": [
+        2,
+        12
+      ],
+      "一般行政/櫃檯事務": [
+        2,
+        8
+      ]
+    },
+    "n_oos": 400,
+    "oos_top1": 91,
+    "oos_top2": 203,
+    "oos_recall_top1": 0.2275,
+    "oos_top1_by_subtype": {
+      "a": [
+        6,
+        100
+      ],
+      "b": [
+        46,
+        100
+      ],
+      "c": [
+        12,
+        100
+      ],
+      "d": [
+        27,
+        100
+      ]
+    },
+    "all_top1": 186,
+    "n_all": 542,
+    "ms_median": 2489.2,
+    "seconds_total": 1279.0,
+    "peak_allocated_gib": 9.714,
+    "prev_2026_11_11_top1_for_reference": 97
+  }
+}

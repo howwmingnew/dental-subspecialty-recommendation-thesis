@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>AI 語音問診初步病歷（草稿）· 資料視覺化版</title>
+<style>
+  @page { size: A4; margin: 13mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root{
+    --ink:#161d2b;
+    --ink-soft:#4a566c;
+    --ink-faint:#7c879b;
+    --line:#cdd6e4;
+    --line-soft:#e6ecf5;
+    --bg-soft:#f3f7fc;
+    --bg-card:#ffffff;
+    --brand:#0f5e86;
+    --brand-bright:#1689bf;
+    --brand-soft:#e6f2f8;
+    --accent:#0b4a6b;
+    --warn:#b3471a;
+    --warn-soft:#fdeee6;
+    --warn-line:#f0c4b0;
+    --ok:#2f6b3d;
+    --ok-soft:#e9f3ec;
+    --grey-soft:#eef1f6;
+    --urgent:#c1272d;
+    --urgent-ink:#8f1f1f;
+    --urgent-soft:#fdecec;
+    --urgent-line:#f0bcbc;
+  }
+  html,body{
+    font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+    color:var(--ink);
+    font-size:10.2px;
+    line-height:1.5;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+  .sheet{ width:184mm; margin:0 auto; }
+
+  /* ===== 抬頭 ===== */
+  header{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom:2.5px solid var(--brand); padding-bottom:6px; margin-bottom:9px;
+  }
+  .doc-type{ font-size:8.6px; letter-spacing:.16em; color:var(--brand); font-weight:700; }
+  .doc-title{ font-size:18px; font-weight:800; letter-spacing:.02em; }
+  .draft-tag{
+    display:inline-block; font-size:8.5px; font-weight:700;
+    background:var(--warn-soft); color:var(--warn);
+    border:1px solid var(--warn-line); border-radius:3px;
+    padding:1px 6px; margin-left:6px; vertical-align:middle;
+  }
+  .head-meta{ text-align:right; font-size:9px; color:var(--ink-soft); }
+  .head-meta b{ color:var(--ink); }
+  /* 填單序號（主任 2026-11-22）：醫師用它核對病人，要一眼看得到 */
+  .serial{ display:inline-block; margin-bottom:3px; font-size:10px; color:var(--ink-soft); }
+  .serial b{ font-size:16px; font-weight:800; letter-spacing:.06em; color:var(--ink); margin-left:4px; }
+  .serial.err b{ font-size:11px; color:var(--urgent); }
+
+  /* ===== 急症 urgency tag ===== */
+  .urg{
+    display:inline-flex; align-items:center; gap:4px;
+    font-size:11px; font-weight:800; letter-spacing:.06em;
+    border-radius:5px; padding:2px 9px; margin-left:8px; vertical-align:middle;
+  }
+  .urg svg{ width:12px; height:12px; }
+  .urg.urgent{ background:var(--urgent); color:#fff; border:1px solid #8f1f1f;
+    box-shadow:0 0 0 2px var(--urgent-soft); }
+  .urg.normal{ background:var(--ok-soft); color:var(--ok); border:1px solid #bfe0c8; }
+  .urg-banner{
+    display:flex; align-items:center; gap:8px;
+    font-size:9px; font-weight:600; color:var(--urgent-ink); line-height:1.45;
+    background:var(--urgent-soft); border:1px solid var(--urgent-line);
+    border-left:4px solid var(--urgent); border-radius:5px;
+    padding:5px 11px; margin-bottom:9px;
+  }
+  .urg-banner .lab{
+    flex:none; font-size:8.4px; font-weight:800; letter-spacing:.08em;
+    color:#fff; background:var(--urgent); border-radius:3px; padding:1px 7px;
+  }
+  .urg-banner b{ font-weight:800; color:var(--urgent-ink); }
+
+  /* ===== 區段標題 ===== */
+  .sec-h{ display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+  .sec-h .bar{ width:4px; height:14px; border-radius:2px; background:var(--brand); }
+  .sec-h .tt{ font-size:11px; font-weight:800; letter-spacing:.03em; }
+  .sec-h .en{ font-size:8.2px; font-weight:600; color:var(--ink-faint); letter-spacing:.04em; }
+
+  /* ===== 兩大主視覺：信心圖 + 時間軸 ===== */
+  .hero{
+    display:grid; grid-template-columns:78mm 1fr; gap:9px; margin-bottom:9px;
+  }
+  .hero.no-triage{ grid-template-columns:1fr; }
+  .panel{
+    border:1px solid var(--line); border-radius:7px; background:var(--bg-card);
+    padding:9px 11px;
+  }
+
+  /* --- 分科排名（無數字） --- */
+  .conf-sub{ font-size:8px; color:var(--ink-faint); margin:-2px 0 9px; letter-spacing:.02em; }
+  /* 第一名：放大強調卡 */
+  .rank-card{
+    display:flex; align-items:center; gap:9px;
+    border:1.5px solid var(--brand); border-radius:7px;
+    background:linear-gradient(120deg, var(--brand-soft), #fff);
+    padding:9px 11px; margin-bottom:7px;
+  }
+  .rank-card .medal{
+    flex:none; width:30px; height:30px; border-radius:50%;
+    background:linear-gradient(135deg, var(--accent), var(--brand-bright));
+    color:#fff; font-size:13px; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .rank-card .rc-tx .rc-tag{
+    display:inline-block; font-size:7px; font-weight:800; letter-spacing:.1em;
+    color:#fff; background:var(--brand); border-radius:3px; padding:1px 6px; margin-bottom:2px;
+  }
+  .rank-card .rc-tx .rc-name{ font-size:13.5px; font-weight:800; line-height:1.15; }
+  .rank-card .rc-tx .rc-en{ font-size:8px; font-weight:600; color:var(--ink-faint); }
+  /* 第二名：次要小列 */
+  .rank-sub{
+    display:flex; align-items:center; gap:8px;
+    border:1px solid var(--line); border-radius:6px; background:var(--bg-card);
+    padding:5px 11px; margin-left:14px;
+  }
+  .rank-sub .medal2{
+    flex:none; width:19px; height:19px; border-radius:50%;
+    background:var(--ink-faint); color:#fff; font-size:9px; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .rank-sub .rs-tag{
+    font-size:6.6px; font-weight:800; letter-spacing:.08em;
+    color:var(--ink-faint); border:1px solid var(--line); border-radius:3px; padding:0 5px;
+  }
+  .rank-sub .rs-name{ font-size:10px; font-weight:700; color:var(--ink-soft); }
+  .rank-sub .rs-en{ font-size:7.6px; font-weight:600; color:var(--ink-faint); margin-left:2px; }
+  .conf-foot{
+    margin-top:8px; padding-top:6px; border-top:1px dashed var(--line-soft);
+    font-size:7.8px; color:var(--ink-faint); line-height:1.5;
+  }
+
+  /* --- 水平病程時間軸 --- */
+  .tl-wrap{ padding-top:4px; }
+  .tl-track{ position:relative; display:flex; justify-content:space-between; margin:0 6px; }
+  /* 連接線 */
+  .tl-line{ position:absolute; left:18px; right:18px; top:11px; height:3px; background:var(--line); border-radius:2px; z-index:0; }
+  .tl-line .seg-done{ position:absolute; left:0; width:100%; top:0; height:100%;
+    background:linear-gradient(90deg,var(--brand-bright),var(--brand) 60%,var(--urgent)); border-radius:2px; }
+  .tl-node{ position:relative; z-index:1; width:31%; text-align:center; }
+  .tl-mark{
+    width:23px; height:23px; border-radius:50%; margin:0 auto;
+    background:#fff; border:3px solid var(--brand);
+    display:flex; align-items:center; justify-content:center;
+    font-size:9px; font-weight:800; color:var(--brand);
+  }
+  .tl-node.now .tl-mark{ border-color:var(--urgent); color:var(--urgent); }
+  .tl-when{ font-size:9px; font-weight:800; color:var(--brand); margin-top:5px; }
+  .tl-node.now .tl-when{ color:var(--urgent); }
+  .tl-badge{
+    display:inline-block; font-size:7px; font-weight:700; letter-spacing:.04em;
+    background:var(--urgent); color:#fff; border-radius:8px; padding:0px 6px; margin-top:3px;
+  }
+  .tl-card{
+    margin-top:6px; border:1px solid var(--line-soft); border-radius:5px;
+    background:var(--bg-soft); padding:6px 7px; min-height:50px;
+    font-size:8.8px; line-height:1.45; text-align:left; color:var(--ink);
+  }
+  .tl-node.now .tl-card{ border-color:var(--urgent-line); background:var(--urgent-soft); }
+  .tl-card .ev{ font-weight:700; }
+
+  /* ===== 下半：主訴 / HPI / PMH / 問診 ===== */
+  .lower{ display:grid; grid-template-columns:1fr 76mm; gap:9px; }
+
+  .card{ border:1px solid var(--line); border-radius:7px; background:var(--bg-card); margin-bottom:9px; overflow:hidden; }
+  .card:last-child{ margin-bottom:0; }
+  .card-h{
+    display:flex; align-items:center; gap:5px;
+    background:var(--bg-soft); border-bottom:1px solid var(--line-soft);
+    padding:4px 9px; font-size:10px; font-weight:800; letter-spacing:.03em;
+  }
+  .card-h .en{ font-weight:600; font-size:8px; color:var(--ink-faint); }
+  .card-h .dot{ width:7px; height:7px; border-radius:2px; background:var(--brand); flex:none; }
+  .card-b{ padding:8px 10px; }
+
+  /* 主訴 */
+  .cc-quote{
+    font-size:13px; font-weight:700; line-height:1.6;
+    border-left:4px solid var(--brand); padding-left:10px; color:var(--ink);
+  }
+  .cc-quote::before{ content:"「"; color:var(--brand); }
+  .cc-quote::after{ content:"」"; color:var(--brand); }
+
+  /* HPI */
+  .hpi-text{ font-size:10.2px; line-height:1.7; text-align:justify; }
+  .hpi-text .mark{ background:#fff3d6; padding:0 1px; font-weight:700; border-radius:2px; }
+
+  /* PMH chips */
+  /* align-items 用 flex-start：值太長折行時，左邊題名要對齊第一行，不要浮在中間 */
+  .pmh-row{ display:flex; justify-content:space-between; align-items:flex-start; padding:3.5px 0; border-bottom:1px dashed var(--line-soft); gap:8px; }
+  .pmh-row:last-child{ border-bottom:none; }
+  /* 欄名太長（例：近期症狀（發燒、咳嗽、上呼吸道症狀等））要能換行，不然右邊的答案被擠到看不見 */
+  .pmh-k{ font-size:8.8px; color:var(--ink-soft); flex:0 0 auto; max-width:50%; }
+  .pmh-v{ text-align:right; min-width:0; }
+  /* pill 折行時行距要夠，否則兩行會黏在一起 */
+  .pmh-v .pill{ line-height:1.5; text-align:left; }
+  .pill{ display:inline-block; padding:1px 7px; border-radius:10px; font-size:8.8px; font-weight:700; }
+  .pill.alert{ background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); }
+  .pill.none{ background:var(--ok-soft); color:var(--ok); border:1px solid #bfe0c8; }
+  .pill.med{ background:var(--brand-soft); color:var(--brand); border:1px solid #bcdcea; }
+  /* 未詢問：感控稽核的缺漏項，須明顯有別於「無」（綠），不可看起來像已完成 */
+  .pill.unasked{ background:var(--grey-soft); color:var(--ink-soft); border:1px dashed #a9b3c4; }
+  .pmh-v .sub{ display:block; font-size:7.6px; color:var(--ink-faint); margin-top:1px; }
+
+  /* TOCC 感控卡片 */
+  .tocc-note{ font-size:7.4px; color:var(--ink-faint); line-height:1.4; margin-bottom:4px; }
+  .ic-banner{
+    display:flex; align-items:flex-start; gap:6px; font-size:8.4px; line-height:1.45;
+    border-radius:4px; padding:4px 7px; margin-bottom:5px; font-weight:600;
+  }
+  .ic-banner .lab{
+    flex:none; font-size:7.6px; font-weight:800; letter-spacing:.06em;
+    border-radius:3px; padding:1px 5px;
+  }
+  .ic-banner.hit{ background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); }
+  .ic-banner.hit .lab{ background:var(--warn); color:#fff; }
+  .ic-banner.miss{ background:var(--grey-soft); color:var(--ink-soft); border:1px dashed #a9b3c4; }
+  .ic-banner.miss .lab{ background:var(--ink-soft); color:#fff; }
+  /* 病歷提示（非警示）：例如「請調閱先前病歷」，用品牌藍區別於紅／橘警示色 */
+  .ic-banner.info{ background:var(--brand-soft); color:var(--brand); border:1px solid #bcdcea; }
+  .ic-banner.info .lab{ background:var(--brand); color:#fff; }
+
+  /* 問診逐字摘要 chips */
+  .qmatrix{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .qcell{ border:1px solid var(--line-soft); border-radius:5px; background:#fff; padding:5px 7px 6px; display:flex; gap:6px; }
+  .qcell .ic{
+    flex:none; width:17px; height:17px; border-radius:5px; background:var(--brand-soft);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .qcell .ic svg{ width:11px; height:11px; }
+  .qcell .qtx .qk{ font-size:7.6px; color:var(--brand); font-weight:700; letter-spacing:.04em; }
+  .qcell .qtx .qv{ font-size:9.4px; font-weight:600; line-height:1.35; margin-top:1px; }
+
+  footer{
+    margin-top:9px; border-top:1px solid var(--line); padding-top:5px;
+    display:flex; justify-content:space-between; font-size:7.8px; color:var(--ink-faint);
+  }
+  footer .disc{ max-width:135mm; }
+  footer .src{ text-align:right; }
+
+  /* ===== R2 追加 ===== */
+  /* 三態 pill: unknown (灰底灰字) */
+  .pill.unknown{ background:#eef1f6; color:#7c879b; border:1px solid #cdd6e4; }
+
+  /* HPI AI失敗 degrade banner（橘色） */
+  .hpi-degrade-banner{
+    display:flex; align-items:center; gap:8px;
+    font-size:9px; font-weight:700; color:#7d4007;
+    background:#fff4e5; border:1px solid #f5c07a;
+    border-left:4px solid #f59e0b; border-radius:5px;
+    padding:5px 11px; margin-bottom:8px;
+  }
+
+  /* 全頁草稿浮水印（螢幕+列印） */
+  .draft-watermark{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+  }
+  .draft-watermark-text{
+    font-size:120px; font-weight:900; color:#000; opacity:.07;
+    transform:rotate(-30deg); letter-spacing:.12em; white-space:nowrap;
+    user-select:none; -webkit-user-select:none;
+  }
+  @media print{
+    .draft-watermark{ display:flex !important; position:fixed !important; }
+    .draft-watermark-text{ opacity:.07 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+
+  /* 病人白話卡 */
+  .pt-summary-card{
+    background:var(--brand-soft); border:2px solid var(--brand);
+    border-radius:8px; padding:10px 14px; margin-bottom:9px;
+  }
+  .pt-summary-card .psc-title{
+    font-size:11px; font-weight:800; color:var(--brand);
+    letter-spacing:.08em; margin-bottom:5px;
+  }
+  .pt-summary-card .psc-body{
+    font-size:14px; font-weight:700; color:var(--ink); line-height:1.6;
+  }
+  .psc-urgent-tag{
+    display:block; margin-top:3px;
+    font-size:13px; font-weight:800; color:var(--urgent);
+  }
+
+  /* R2 override: conf-foot 字級升至 9px */
+  .conf-foot{ font-size:9px; }
+
+  /* ===== R3 字級放大（主內容 ≥13px；白話卡 ≥18px；頁尾不動） ===== */
+  .hpi-text{ font-size:13px; }
+  .pmh-k{ font-size:13px; }
+  .pmh-v .pill{ font-size:13px; }
+  .qcell .qtx .qv{ font-size:13px; }
+  .pt-summary-card .psc-body{ font-size:18px; }
+  /* unknown chip 行動提示小字 */
+  .chip-note{ display:block; font-size:9px; color:var(--ink-faint); margin-top:2px; }
+
+  /* ===== R4 螢幕階梯式縮放（僅螢幕，不影響列印；報告以 iframe 滿版呈現，
+     zoom 依 iframe viewport 寬度生效）===== */
+  @media screen and (min-width: 1000px){ body{ zoom: 1.15; } }
+  @media screen and (min-width: 1300px){ body{ zoom: 1.35; } }
+  @media screen and (min-width: 1700px){ body{ zoom: 1.6; } }
+  @media screen and (min-width: 2200px){ body{ zoom: 1.95; } }
+  @media screen and (min-width: 2800px){ body{ zoom: 2.4; } }
+</style>
+</head>
+<body>
+<!-- 全頁草稿浮水印（螢幕+列印） -->
+<div class="draft-watermark" aria-hidden="true"><span class="draft-watermark-text">草稿 DRAFT</span></div>
+
+<div class="sheet">
+
+  <!-- 病人白話卡（給病人看的說明，由 patient_summary 驅動） -->
+  {% if patient_summary and (not blind or patient_summary.urgent) %}
+  <div class="pt-summary-card">
+    <div class="psc-title">給您的說明</div>
+    <div class="psc-body">
+      {% if blind %}{{ patient_summary.advice }}{% else %}
+      {% if patient_summary.dept_lay is defined and patient_summary.dept_lay %}{{ patient_summary.dept_lay }}<br>{% endif %}
+      {% if patient_summary.advice is defined and patient_summary.advice %}{{ patient_summary.advice }}{% else %}建議掛號：{{ patient_summary.dept }}{% endif %}
+      {% if patient_summary.label2 is defined and patient_summary.label2 %}<br><span style="font-size:14px;color:var(--ink-soft);">另亦可能：{{ patient_summary.label2 }}，由醫師判定</span>{% endif %}
+      {% if patient_summary.urgent %}<span class="psc-urgent-tag">⚠ 可能急症，請告知櫃檯優先安排</span>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- 抬頭 -->
+  <header>
+    <div>
+      <div class="doc-type">DENTAL AI VOICE TRIAGE · 牙科 AI 語音問診</div>
+      <div class="doc-title">初步病歷<span class="draft-tag">草稿 DRAFT</span>
+        {% if urgency.urgent %}<span class="urg urgent">⚠ 急症 URGENT</span>
+        {% else %}<span class="urg normal">一般 ROUTINE</span>{% endif %}
+      </div>
+    </div>
+    <div class="head-meta">
+      {% if serial %}<div class="serial">填單序號<b>{{ serial }}</b></div><br>
+      {% elif serial_error %}<div class="serial err">填單序號<b>產生失敗，請洽工作人員核對病人</b></div><br>
+      {% endif %}
+      文件類型 <b>AI 語音問診初步病歷（草稿）</b><br>
+      就診日期 <b>{{ visit_date }}</b>　資料來源 <b>語音掛號分診系統自動問診</b>
+    </div>
+  </header>
+
+  <!-- 急症理由 banner -->
+  {% if urgency.urgent %}
+  <div class="urg-banner">
+    <span class="lab">急症理由</span>
+    <span><b>{{ urgency.reason }}</b></span>
+  </div>
+  {% endif %}
+
+  <!-- 兩大主視覺 -->
+  <div class="hero{% if blind %} no-triage{% endif %}">
+
+    {% if not blind %}
+    <!-- 分科 Top-2 排名（無數字）；研究盲測模式整塊不輸出 -->
+    <div class="panel">
+      <div class="sec-h">
+        <span class="bar"></span><span class="tt">分科判定排名</span>
+        <span class="en">FINE-TUNED TOP-2</span>
+      </div>
+      <div class="conf-sub">依模型判定優先順序排列</div>
+
+      <div class="rank-card">
+        <span class="medal">1</span>
+        <span class="rc-tx">
+          <span class="rc-tag">AI 初步排序（供醫師確認）</span>
+          <div class="rc-name">{{ triage.label }}</div>
+        </span>
+      </div>
+
+      {% if triage.label2 %}
+      <div class="rank-sub">
+        <span class="medal2">2</span>
+        <span class="rs-tag">次要參考</span>
+        <span><span class="rs-name">{{ triage.label2 }}</span></span>
+      </div>
+      {% endif %}
+
+      <div class="conf-foot">排名僅供醫師參考。</div>
+    </div>
+    {% endif %}
+
+    <!-- 水平病程時間軸 -->
+    <div class="panel">
+      <div class="sec-h">
+        <span class="bar"></span><span class="tt">病程時間軸</span>
+        <span class="en">CLINICAL TIMELINE</span>
+      </div>
+      <div class="tl-wrap">
+        {% if timeline %}
+        <div class="tl-track">
+          <div class="tl-line"><div class="seg-done"></div></div>
+          {% for n in timeline %}
+          <div class="tl-node{% if loop.last %} now{% endif %}">
+            <div class="tl-mark">{{ loop.index }}</div>
+            <div class="tl-when">{{ n.when }}</div>
+            {% if loop.last %}<div class="tl-badge">本次就診</div>{% endif %}
+            <div class="tl-card"><span class="ev">{{ n.event }}</span><br>{{ n.desc }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="tl-card">病程時間軸：資料不足或未整理。</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- 下半 -->
+  <div class="lower">
+
+    <!-- 左：主訴 + HPI + 問診 -->
+    <div class="col-main">
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>主訴 <span class="en">CHIEF COMPLAINT</span></div>
+        <div class="card-b">
+          <div class="cc-quote">{{ chief_complaint }}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>現病史 <span class="en">PRESENT ILLNESS · PI</span></div>
+        <!-- data-section / data-qid：醫師端用來「點這格改答案」「只換現病史」（2026-11-26），病人端看不到差別 -->
+        <div class="card-b" data-section="pi">
+          {#- 答案太少（sparse）是故意不叫 AI，不是失敗：組句開頭已寫「問答較少，未經 AI 整理」，不再掛失敗警告 -#}
+          {% if not hpi.ok and hpi.reason != "sparse" %}<div class="hpi-degrade-banner">⚠ AI 整理失敗，以下依問診答案組句，請人工確認</div>{% endif %}
+          <p class="hpi-text"{% if not hpi.ok %} style="white-space:pre-line"{% endif %}>{{ hpi.text }}</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>問診逐字摘要 <span class="en">KEY FINDINGS</span></div>
+        <div class="card-b">
+          <div class="qmatrix">
+            {% for k in key_findings %}
+            <div class="qcell" data-qid="{{ k.id }}"><span class="ic"></span>
+              <span class="qtx"><div class="qk">{{ k.short }}</div><div class="qv">{{ k.value }}</div></span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 右：PMH + TOCC 感控 -->
+    <div class="col-side">
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>身體病史 <span class="en">PAST MEDICAL HISTORY · PMH</span></div>
+        <div class="card-b">
+          {% if pmh_recent_visit_flag %}
+          <div class="ic-banner info">
+            <span class="lab">病歷提示</span>
+            <span>病人一年內曾於本院牙科就診，本次未重複詢問身體病史，請調閱先前病歷。</span>
+          </div>
+          {% endif %}
+          {% for c in pmh_chips %}
+          <div class="pmh-row" data-qid="{{ c.id }}"><span class="pmh-k">{{ c.key }}</span>
+            <span class="pmh-v">
+              <span class="pill {{ c.level }}">{{ c.value }}</span>
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- 感控 TOCC：健保署牙醫門診加強感染管制實施方案要求「完整登載病歷首頁」 -->
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>感控問診 <span class="en">TOCC · INFECTION CONTROL</span></div>
+        <div class="card-b">
+          {% if tocc_rows %}
+            {% if infection_alert and infection_alert.alert %}
+            <div class="ic-banner hit">
+              <span class="lab">感控警示</span>
+              <span>{{ infection_alert.reason }}</span>
+            </div>
+            {% endif %}
+            {% if infection_alert and infection_alert.unasked %}
+            <div class="ic-banner miss">
+              <span class="lab">問診未完成</span>
+              <span>尚未詢問：{{ infection_alert.unasked | join('、') }}。感控 SOP 要求逐項詢問並登載，請於看診前補問。</span>
+            </div>
+            {% endif %}
+            {% for c in tocc_rows %}
+            <div class="pmh-row" data-qid="{{ c.id }}"><span class="pmh-k">{{ c.key }}</span>
+              <span class="pmh-v">
+                <span class="pill {{ c.level }}">{{ c.value }}</span>
+              </span>
+            </div>
+            {% endfor %}
+            <div class="tocc-note">
+              旅遊史採就診前 14 日、群聚史採近一個月（疾管署致醫界通函第 415 號）。
+            </div>
+          {% else %}
+            <div class="ic-banner miss">
+              <span class="lab">未納入</span>
+              <span>本次問診流程未包含 TOCC 題組，未達感控 SOP「詢問全身病史、傳染病史及 TOCC 並完整登載病歷首頁」之要求。</span>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="disc">本初步病歷由 AI 語音問診自動生成之草稿，內容須經醫師確認後始具參考效力。</div>
+    <div class="src">資料來源：語音掛號分診系統自動問診<br>就診日期 {{ visit_date }}</div>
+  </footer>
+
+</div>
+
+<!-- 2026-11-22 主任：病歷頁不放問診逐字稿（畫面精簡）。完整問答在 /admin/sessions 重播頁查得到。 -->
+</body>
+</html>

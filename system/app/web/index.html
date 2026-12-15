@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light" />
+<title>牙科智慧分診掛號</title>
+<!-- ?v=auto 不用手改：gateway 送出這頁時自動換成檔案內容的指紋（gateway._versioned_index_html） -->
+<link rel="stylesheet" href="/static/css/app.css?v=auto" />
+</head>
+<body>
+
+  <!-- 步驟指示器：貫穿全流程，目前所在步驟高亮（報告/完成頁對應第 4 步）-->
+  <nav class="stepper" aria-label="問診流程進度" data-fbw-ignore>
+    <ol class="stepper-list">
+      <li class="step-node" data-step="1">
+        <span class="step-dot"><span class="step-num">1</span><span class="step-check" aria-hidden="true">✓</span></span>
+        <span class="step-label">描述狀況</span>
+      </li>
+      <li class="step-line" aria-hidden="true"></li>
+      <li class="step-node" data-step="2">
+        <span class="step-dot"><span class="step-num">2</span><span class="step-check" aria-hidden="true">✓</span></span>
+        <span class="step-label">建議科別</span>
+      </li>
+      <li class="step-line" aria-hidden="true"></li>
+      <li class="step-node" data-step="3">
+        <span class="step-dot"><span class="step-num">3</span><span class="step-check" aria-hidden="true">✓</span></span>
+        <span class="step-label">回答問題</span>
+      </li>
+      <li class="step-line" aria-hidden="true"></li>
+      <li class="step-node" data-step="4">
+        <span class="step-dot"><span class="step-num">4</span><span class="step-check" aria-hidden="true">✓</span></span>
+        <span class="step-label">就診資料</span>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="wrap">
+    <header class="app-header" data-fbw-ignore>
+      <div class="brand-mark" aria-hidden="true">🦷</div>
+      <h1>牙科智慧分診掛號</h1>
+      <!-- 2026-10-16：原副標「描述您的牙齒困擾…」和卡片標題「請描述目前的牙齒狀況」重複，改成講服務做什麼 -->
+      <p class="subtitle">看診前，先幫您把狀況問清楚、建議科別</p>
+    </header>
+
+    <main class="card">
+      <!-- .home-only：首頁輸入區塊，只在 home 階段顯示（分科結果頁也隱藏，
+           使用者裁定：一頁一焦點，要重新描述請走完成頁「重新開始」）。
+           由 app.js goStage() 依 flowStage 統一切換。
+           注意：#status / #progress 不在此列（分科串流進度所需）。 -->
+      <!-- 研究編號（收案模式才顯示，由 study-id.js 解除 hidden）。外層 .home-only 控制
+           「只在首頁出現」，內層 hidden 控制「功能沒開就不出現」——兩件事分開，
+           避免 goStage 把 display 清空時誤把關閉中的欄位顯示出來。 -->
+      <div class="home-only">
+        <section id="studyIdBox" class="study-id-box" hidden data-fbw-ignore>
+          <label for="studyIdInput" class="study-id-label">研究編號（由研究人員填寫）</label>
+          <div class="study-id-row">
+            <input id="studyIdInput" class="study-id-input" type="text" maxlength="20"
+                   autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   placeholder="例如 A-001">
+            <button id="studyIdBtn" class="study-id-btn" type="button">確認編號</button>
+          </div>
+          <p id="studyIdMsg" class="study-id-msg" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <!-- 系統準備中：剛開 server、AI 模型還在載時才出現（service-status.js 解除 hidden、列出載到哪一步），
+           好了自己收起來。準備好之前「送出描述」按不了。 -->
+      <div class="home-only">
+        <section id="serviceStatus" class="service-status" hidden data-fbw-ignore></section>
+      </div>
+
+      <section id="homeIntro" class="home-only">
+        <p class="home-greeting">您好，請描述目前的牙齒狀況</p>
+        <p class="home-lead" data-fbw-ignore>只要說明部位、多久了、有沒有變嚴重就好；不用問「要掛哪一科」，交給我們幫您判斷。</p>
+      </section>
+
+      <!-- #status 與 #progress：打字送出後顯示處理進度 -->
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+      <div id="progress" class="progress" role="status" aria-live="polite" aria-label="處理進度">
+        <div class="progress-head">
+          <span id="progressMsg">處理中…</span>
+          <span id="progressPct" class="progress-pct">0%</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div class="text-mode home-only">
+        <!-- 輸入框：打字和語音合在同一個框（2026-10-17 使用者要求）。
+             框底部一排放「國語／台語」與麥克風；說完後辨識出來的文字貼進框裡，
+             病人看過、可修改，再按「送出描述」才去分科（以前錄完直接送去分科，中間不能改）。 -->
+        <div class="composer">
+          <textarea id="textInput" class="text-input composer-input" rows="3"
+                    placeholder="例如：我左下後牙一碰到冷水就酸痛，已經痛好幾天了…"
+                    aria-label="描述病情（可打字，或按麥克風用說的）"></textarea>
+          <div class="composer-bar" data-fbw-ignore>
+            <!-- 辨識語言：功能旗標關閉時整塊隱藏（data-feature-hide，見 voice.js applyFeatureGating）；
+                 VOICE_LANGS 決定顯示哪些語言（只開台語時只剩「台語」）。 -->
+            <div class="lang-block" data-feature-hide="voice" data-fbw-ignore>
+              <fieldset class="lang-row" aria-label="說話的語言">
+                <legend class="sr-only">說話的語言</legend>
+                <label class="lang-opt">
+                  <input type="radio" name="lang" value="zh" checked
+                         data-feature="voice" data-soon-title="語音辨識語言即將推出" />
+                  <span>國語</span>
+                </label>
+                <label class="lang-opt">
+                  <input type="radio" name="lang" value="tw"
+                         data-feature="voice" data-soon-title="語音辨識語言即將推出" />
+                  <span>台語</span>
+                </label>
+              </fieldset>
+            </div>
+            <!-- 語音關閉時才顯示（.feature-note，見 voice.js applyFeatureGating） -->
+            <span class="composer-voice-note feature-note" data-feature-scope="voice">語音輸入即將推出</span>
+            <button id="micBtn" class="composer-mic" type="button"
+                    aria-label="語音輸入（即將推出）" aria-pressed="false"
+                    data-feature="voice" data-soon-title="語音輸入即將推出，目前請用打字">
+              <!-- 線條圖示用 currentColor，跟著按鈕顏色走（表情符號 🎤 在綠底上是深灰色，看不清楚） -->
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="2.5" width="6" height="12" rx="3"></rect>
+                <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+                <line x1="12" y1="17" x2="12" y2="21.5"></line>
+                <line x1="8.5" y1="21.5" x2="15.5" y2="21.5"></line>
+              </svg>
+            </button>
+            <span id="micLabel" class="sr-only">開始錄音</span>
+          </div>
+        </div>
+        <!-- enter-hint：觸控裝置（手機、平板）沒有 Enter 鍵可按，app.css 會把這行藏起來 -->
+        <p class="text-hint enter-hint" data-fbw-ignore>按 Enter 即可送出（Shift+Enter 換行）。</p>
+        <p class="hint sr-only" id="hint">點一下開始說話，再點一下結束。</p>
+
+        <!-- 2026-10-16 拿掉 chip 前的表情符號：各平台畫法不同（Windows 的 🦷 是淡白色），
+             牙齒痛與假牙問題又共用同一個，看起來不一致 -->
+        <p class="chips-label" data-fbw-ignore>常見主訴，點一下快速帶入（可複選，仍可自行修改）：</p>
+        <div class="chips" id="chipsRow" data-fbw-ignore>
+          <button type="button" class="chip-btn" data-chip="牙齒痛">牙齒痛</button>
+          <button type="button" class="chip-btn" data-chip="牙齦流血">牙齦流血</button>
+          <button type="button" class="chip-btn" data-chip="牙齒敏感">牙齒敏感</button>
+          <button type="button" class="chip-btn" data-chip="假牙問題">假牙問題</button>
+          <button type="button" class="chip-btn" data-chip="洗牙/檢查">洗牙/檢查</button>
+          <button type="button" class="chip-btn" data-chip="智齒不舒服">智齒不舒服</button>
+        </div>
+
+        <button id="sendBtn" class="btn-primary" type="button">送出描述</button>
+
+        <!-- 研究用原型告知：低調小字，沿用既有 .text-hint 樣式，不做成彈窗、不擋流程
+             （父層 .text-mode 已是 home-only，此處不需重複套用）
+
+             ⚠ 措辭刻意「陳述事實」而非下法律結論：原文寫「匿名記錄」，但 interactions.db
+             實際存的是主訴原文全文、逐題問答全文、連 LLM 的 prompt／回覆全文。依個資法
+             施行細則第 17 條與憲判 111 年第 13 號，「匿名」的門檻是「無從辨識該特定個人」
+             的結果標準——罕見主訴＋就診時段＋地點的組合仍可能間接識別，自稱匿名撐不住。
+             因此只陳述「不問姓名/身分證號」＋「輸入內容會被完整記錄」這兩件可驗證的事，
+             把法律結論留給 IRB 判定。改字前請先確認 questions.yaml 仍未收識別欄位。 -->
+        <p class="text-hint" data-fbw-ignore>本系統為研究用原型。我們不會詢問您的姓名或身分證號；但您輸入的內容與操作過程會被完整記錄，僅供系統改善與研究分析使用。</p>
+      </div>
+
+      <!-- 回覆語速：功能旗標關閉時整塊隱藏（data-feature-hide，見 voice.js applyFeatureGating）；
+           FEATURES.tts 開啟後自動恢復顯示。辨識語言與麥克風都在上方的輸入框底部（2026-10-17 合併）。 -->
+      <div class="speed-block home-only" data-feature-hide="tts" data-fbw-ignore>
+        <div class="speed-head">
+          <span>回覆語速 <span class="badge-soon" data-feature-scope="tts">即將推出</span></span>
+          <span class="speed-val" id="speedVal">1.15×</span>
+        </div>
+        <input type="range" id="speedSlider" class="speed-slider"
+               min="0.7" max="1.6" step="0.05" value="1.15"
+               aria-label="回覆語速倍率" data-feature="tts" data-soon-title="語音回覆語速即將推出" />
+      </div>
+
+      <!-- 環境提示（非 secure context / 不支援錄音；語音開放後才會出現） -->
+      <div id="envBanner" class="banner warn" role="alert"></div>
+      <!-- 一般錯誤訊息 -->
+      <div id="errBanner" class="banner error" role="alert"></div>
+
+      <!-- 結果區 -->
+      <section id="result" class="result" aria-live="polite">
+        <p class="result-eyebrow">建議掛號科別</p>
+
+        <!-- 最可能：HERO 主卡 -->
+        <div id="heroCard" class="hero-card">
+          <div id="heroMedallion" class="hero-medallion" aria-hidden="true">🦷</div>
+          <span class="hero-tag"><span id="heroTagText">最可能</span></span>
+          <h2 class="hero-name" id="heroName"></h2>
+          <p class="hero-desc" id="heroDesc"></p>
+        </div>
+
+        <!-- 其次可能：次要小卡（由醫師定案） -->
+        <div id="secondCard" class="second-card" style="display:none">
+          <div class="second-head">
+            <span class="second-tag">其次可能</span>
+            <span class="second-note">由醫師為您確認</span>
+          </div>
+          <p class="second-body">
+            <span class="second-name" id="secondName"></span>
+            <span class="second-desc" id="secondDesc"></span>
+          </p>
+        </div>
+
+        <!-- 「您說的是」「系統回覆」收進同一塊淺色面板，和上面的建議科別分開（2026-10-17）。
+             重播鈕放在「系統回覆」那一行右邊：它播的就是系統回覆這句話。
+             語音回覆播預錄音檔（app/web/audio/reply/），TTS_ENABLED 關時按鈕停用、顯示「即將推出」。 -->
+        <div class="result-detail">
+          <div class="field">
+            <div class="field-k">您說的是</div>
+            <div class="field-v field-quote" id="transcript">—</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-k">系統回覆</span>
+              <button id="replayBtn" class="replay-btn" type="button" aria-label="重新播放語音回覆"
+                      data-feature="tts" data-soon-title="語音回覆即將推出">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"></path>
+                  <path d="M16 9a4 4 0 0 1 0 6"></path>
+                  <path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"></path>
+                </svg>
+                重播
+                <span class="badge-soon" data-feature-scope="tts">即將推出</span>
+              </button>
+            </div>
+            <div class="field-v" id="reply">—</div>
+          </div>
+          <audio id="player" class="sr-only" aria-hidden="true"></audio>
+        </div>
+        <div id="intakeChoice" class="intake-choice" style="display:none">
+          <!-- 主任 2026-11-26：「繼續」放上面、「離開」放下面 -->
+          <button id="continueBtn" class="btn-primary" type="button">繼續回答問題，準備就診資料</button>
+          <button id="leaveBtn" class="btn-secondary" type="button">完成，離開</button>
+        </div>
+      </section>
+
+      <section id="intake" class="intake" style="display:none" aria-live="polite">
+        <!-- 即時急症提示：/intake/next 回 urgency.urgent 時由 app.js 顯示；不擋作答，文字不含臨床術語 -->
+        <div id="urgentAlert" class="urgent-alert" role="alert" style="display:none">
+          <span class="urgent-alert-icon" aria-hidden="true">⚠</span>
+          <span>您的回答顯示可能需要盡快處理，請立即告知櫃檯或現場醫護人員。您可以繼續填答。</span>
+        </div>
+        <div class="intake-progress"><div id="intakeBar" class="intake-bar"></div></div>
+        <p id="intakeCounter" class="intake-counter" style="display:none"></p>
+        <div id="intakePhaseMsg" class="intake-phase-msg" style="display:none">感謝！接下來詢問您今天的症狀</div>
+        <p id="intakeQ" class="intake-q"></p>
+        <div id="intakeAns" class="intake-ans">
+          <!-- 選項鈕＋「✏️ 我想打字補充」(#intakeTypeLink) 都由 app.js 依題目動態放進來 -->
+          <div id="intakeChoices" class="intake-choices"></div>
+          <textarea id="intakeText" class="text-input" rows="2" placeholder="也可以打字回答或補充…"></textarea>
+          <!-- 問診中也能換辨識語言：跟首頁那組同步（voice.js syncLang），送出照讀首頁那組（currentLang） -->
+          <div class="lang-block intake-lang" data-feature-hide="voice" data-fbw-ignore>
+            <fieldset class="lang-row" aria-label="說話的語言">
+              <legend class="sr-only">說話的語言</legend>
+              <label class="lang-opt"><input type="radio" name="langIntake" value="zh" checked data-feature="voice" /><span>國語</span></label>
+              <label class="lang-opt"><input type="radio" name="langIntake" value="tw" data-feature="voice" /><span>台語</span></label>
+            </fieldset>
+          </div>
+          <div class="intake-actions">
+            <button id="intakeBack" class="intake-back-btn" type="button" style="display:none">← 回前一題</button>
+            <button id="intakeMic" class="intake-mic-btn" type="button"
+                    data-feature="voice" data-soon-title="語音作答即將推出，請用打字回答">🎤 語音作答</button>
+            <span class="badge-soon" data-feature-scope="voice">即將推出</span>
+            <button id="intakeNext" class="btn-primary" type="button">下一題</button>
+          </div>
+        </div>
+        <!-- 確認頁（問診完成後、送出報告前）：主訴引言卡 + 依段落分組清單 -->
+        <section id="intakeReview" style="display:none" aria-live="polite">
+          <div class="intake-review">
+            <p class="intake-review-title">確認您的回答</p>
+            <div class="intake-review-chief">
+              <p class="intake-review-chief-label">您的主訴</p>
+              <p class="intake-review-chief-text" id="intakeReviewChiefText"></p>
+            </div>
+            <!-- 建議看診科別（主任 2026-11-26）；研究盲測時不顯示，見 app.js showReviewTriage -->
+            <div class="intake-review-triage" id="intakeReviewTriage" style="display:none">
+              <p class="intake-review-triage-main" id="intakeReviewTriageMain"></p>
+              <p class="intake-review-triage-alt" id="intakeReviewTriageAlt"></p>
+            </div>
+            <!-- 分組內容由 app.js showReviewPage() 建立：
+                 「身體病史」（pmh_ 開頭題）與「現病史」（其餘題） -->
+            <div id="intakeReviewList" class="intake-review-groups"></div>
+            <div class="intake-review-btns">
+              <button id="intakeReviewBackBtn" class="btn-secondary" type="button">← 回上一題修改</button>
+              <button id="intakeReviewConfirmBtn" class="btn-primary" type="button">確認，送出給醫師</button>
+            </div>
+          </div>
+        </section>
+        <!-- 問診中途出口（P1 高齡） -->
+        <div id="intakePauseArea" style="margin-top:16px;text-align:center">
+          <button id="pauseBtn" type="button" class="btn-secondary" style="width:auto;padding:10px 22px">先暫停，請人協助</button>
+        </div>
+        <div id="pauseMsg" class="intake-pause-msg" style="display:none">
+          請找櫃檯人員協助，您已回答的問題不會消失。<br>
+          <button id="resumeBtn" type="button" class="btn-secondary" style="margin-top:12px;width:auto;padding:9px 20px">繼續作答</button>
+        </div>
+        <!-- 問診生成 loading（P0 UX/高齡） -->
+        <div id="intakeLoading" class="intake-loading" style="display:none" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <p class="intake-loading-title">正在把您的回答送給醫師</p>
+          <p class="intake-loading-sub">約需 10–60 秒，請勿關閉頁面</p>
+        </div>
+        <!-- 問診錯誤（P1 UX） -->
+        <div id="intakeErrBar" class="intake-err-bar" role="alert">
+          <span id="intakeErrMsg"></span>
+          <div class="err-actions">
+            <button id="intakeRetryBtn" type="button">重試</button>
+            <button id="intakeHomeBtn2" type="button">回首頁</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 送出給醫師（主任 2026-11-26，GitHub #6）：病人不看病歷，確認頁按下去就送；
+           送不出去才顯示「您的回答」讓他列印帶進診間（使用者 11/29：平常不印、失敗才印） -->
+      <section id="report" class="report" style="display:none">
+        <div id="submitBar" class="submit-bar">
+          <div id="submitMsg" class="submit-msg" role="status" aria-live="polite" style="display:none"></div>
+          <div class="submit-actions">
+            <button id="submitRetryBtn" class="btn-secondary" type="button" style="display:none">再試一次</button>
+            <button id="printBtn" class="btn-secondary" type="button" style="display:none">列印您的回答</button>
+            <button id="submitDoneBtn" class="btn-primary" type="button" style="display:none">完成</button>
+          </div>
+        </div>
+        <iframe id="reportFrame" class="report-frame" title="您的回答" style="display:none"></iframe>
+      </section>
+
+      <!-- 完成離開卡（P0 UX）。送不出去時按「已告訴櫃檯，結束」也到這裡，但改成紅色提醒（app.js showDonePage） -->
+      <section id="donePage" style="display:none" aria-live="polite">
+        <div class="done-card">
+          <div id="doneIcon" class="done-medallion" aria-hidden="true">✅</div>
+          <h2 id="doneTitle">您已完成分診</h2>
+          <p id="doneLabel" class="done-label"></p>
+          <p id="doneMsg">請至櫃檯報到，感謝您使用本服務。</p>
+          <button type="button" id="restartBtn" class="btn-primary" style="width:auto;padding:12px 32px">重新開始</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- 2026-10-16：急症提醒原本是灰色小字，改成醒目的提醒條（文字不變，只加強「緊急就醫」） -->
+    <footer class="app-footer" data-fbw-ignore><span aria-hidden="true">⚠️</span> 本服務僅提供掛號建議，不構成醫療診斷。<strong>如有緊急狀況請就近就醫。</strong></footer>
+  </div>
+
+  <!-- 伺服器下發功能旗標（語音/TTS 開關），必須在 context.js 之前同步載入 -->
+  <script src="/features.js"></script>
+  <script src="/static/js/context.js?v=auto"></script>
+  <script src="/static/js/tracker.js?v=auto"></script>
+  <script src="/static/js/service-status.js?v=auto"></script>
+  <script src="/static/js/voice.js?v=auto"></script>
+  <script src="/static/js/study-id.js?v=auto"></script>
+  <script src="/static/js/app.js?v=auto"></script>
+  <!-- 回饋元件：由另一位工程師平行開發，會自行讀取 window.APP_CONTEXT 並於右下角浮動顯示。
+       本頁只需引入，不需等待該檔案就位。 -->
+  <script src="/static/js/feedback-widget.js?v=auto"></script>
+</body>
+</html>

@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>醫師端病歷</title>
+<style>
+  :root { --ink:#1f2a2e; --soft:#5b6b70; --line:#d9e2e4; --teal:#0f766e; --teal-tint:#e6f2f1;
+          --warn:#b45309; --warn-tint:#fff4e5; --bad:#b91c1c; --bad-tint:#fdecec; --ok:#15803d; --bg:#f6f8f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 8px 0 0; }
+  header label { font-size:14px; color:var(--soft); }
+  input[type=date] { font-size:15px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; }
+  .muted { color:var(--soft); font-size:13px; }
+  main { display:grid; grid-template-columns:340px 1fr; gap:0; height:calc(100vh - 58px); }
+  #list { overflow:auto; border-right:1px solid var(--line); background:#fff; }
+  .row { padding:10px 14px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .row:hover { background:var(--teal-tint); }
+  .row.active { background:var(--teal-tint); box-shadow:inset 4px 0 0 var(--teal); }
+  .row .top { display:flex; align-items:baseline; gap:8px; }
+  .serial { font-weight:800; font-size:17px; letter-spacing:.04em; }
+  .time { color:var(--soft); font-size:13px; }
+  .cc { margin-top:4px; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badges { margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; }
+  .b { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); }
+  .b.unconf { background:var(--warn-tint); color:var(--warn); border-color:#f3d19c; }
+  .b.conf { background:#ecf8f0; color:var(--ok); border-color:#bfe0c8; }
+  .b.unread { background:var(--teal); color:#fff; border-color:var(--teal); }
+  .b.edited { background:#eef2ff; color:#3730a3; border-color:#c7d2fe; }
+  #viewer { display:flex; flex-direction:column; min-width:0; }
+  #toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; background:#fff; border-bottom:1px solid var(--line); }
+  button { font-size:15px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--teal); border-color:var(--teal); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #msg { font-size:14px; }
+  #msg.ok { color:var(--ok); } #msg.err { color:var(--bad); font-weight:700; }
+  .editing-tag { display:none; font-size:13px; padding:3px 10px; border-radius:999px; background:var(--warn-tint); color:var(--warn); }
+  .editing .editing-tag { display:inline-block; }
+  iframe { flex:1; width:100%; border:0; background:#fff; }
+  .editing iframe { outline:3px solid #f3d19c; outline-offset:-3px; }
+  #empty, .list-empty { padding:40px; color:var(--soft); }
+  #err { display:none; margin:12px 16px; padding:10px 14px; border-radius:8px; background:var(--bad-tint); color:var(--bad); font-weight:700; }
+  #answerHint { font-size:13px; color:var(--soft); }
+  /* 點膠囊改答案的小視窗（2026-11-26） */
+  .modal { position:fixed; inset:0; z-index:20; background:rgba(15,30,32,.45); display:flex; align-items:flex-start; justify-content:center; padding:5vh 16px; }
+  .modal[hidden] { display:none; }
+  .modal-box { background:#fff; border-radius:14px; width:min(640px,100%); max-height:90vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,.25); }
+  .modal-box h2 { font-size:18px; margin:0; padding:16px 18px 4px; }
+  .modal-box .muted { padding:0 18px 8px; margin:0; }
+  #qList { overflow:auto; padding:4px 18px 12px; }
+  .q { padding:12px 0; border-top:1px solid var(--line); }
+  .q-title { font-weight:700; margin-bottom:8px; }
+  .q-child .q-title::before { content:"↳ "; color:var(--soft); }
+  .q-opts { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .q-opts button { font-size:14px; padding:6px 12px; background:var(--teal-tint); border-color:#c5dedb; color:var(--teal); }
+  .q-opts button.on { background:var(--teal); border-color:var(--teal); color:#fff; }
+  .q textarea { width:100%; font:inherit; font-size:15px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .q-patient { font-size:12.5px; color:var(--soft); margin-top:4px; }
+  .modal-actions { display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; border-top:1px solid var(--line); }
+  .q-err { color:var(--bad); font-weight:700; }
+  /* AI 撰寫／重排中：整個病歷區蓋一層，左邊列表、日期變灰不能點（2026-11-26） */
+  #viewer { position:relative; }
+  .busy-overlay { position:absolute; inset:0; z-index:10; background:rgba(246,248,248,.72); display:flex; align-items:center; justify-content:center; }
+  .busy-overlay[hidden] { display:none; }
+  .busy-card { display:flex; align-items:center; gap:12px; padding:16px 22px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.12); font-size:16px; font-weight:700; }
+  .spinner { width:22px; height:22px; border-radius:50%; border:3px solid var(--teal-tint); border-top-color:var(--teal); animation:spin .9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #list.is-busy { pointer-events:none; opacity:.5; }
+  /* 作廢（不做真的刪除） */
+  .b.voided { background:#f1f1f1; color:#6b6b6b; border-color:#d4d4d4; }
+  .row.voided .serial, .row.voided .cc { color:var(--soft); text-decoration:line-through; }
+  button.danger { background:var(--bad); border-color:var(--bad); color:#fff; }
+  #voidReason { width:calc(100% - 36px); margin:0 18px; font:inherit; font-size:15px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  #voidModal .q-opts { padding:0 18px; }
+  @media (max-width: 800px) {
+    main { grid-template-columns:1fr; height:auto; }
+    #list { max-height:40vh; border-right:0; border-bottom:1px solid var(--line); }
+    iframe { min-height:80vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>醫師端病歷</h1>
+  <label>日期 <input type="date" id="day"></label>
+  <span class="muted" id="count"></span>
+  <label class="muted"><input type="checkbox" id="showVoided"> 顯示已作廢</label>
+  <span class="muted">每 30 秒自動更新</span>
+</header>
+<div id="err" role="alert"></div>
+<main>
+  <section id="list" aria-label="病歷列表"></section>
+  <section id="viewer">
+    <div id="toolbar">
+      <button id="editBtn" disabled>編輯</button>
+      <button id="saveBtn" class="primary" disabled>儲存</button>
+      <button id="cancelBtn" disabled>取消修改</button>
+      <button id="copyBtn" disabled>複製文字</button>
+      <button id="printBtn" disabled>列印</button>
+      <button id="allQBtn" disabled>全部問答</button>
+      <button id="regenBtn" disabled>AI 重寫現病史</button>
+      <button id="voidBtn" disabled>作廢</button>
+      <span class="editing-tag">編輯中：直接點病歷上的文字修改</span>
+      <span id="answerHint"></span>
+      <span id="msg" aria-live="polite"></span>
+    </div>
+    <div id="empty">請從左邊選一份病歷。</div>
+    <!-- sandbox 不給 allow-scripts：病歷內容裡就算混進程式碼也不會執行；
+         allow-same-origin 讓本頁能讀寫病歷內容（編輯、複製）；allow-modals 讓列印能開。 -->
+    <iframe id="frame" title="病歷內容" sandbox="allow-same-origin allow-modals" hidden></iframe>
+    <div id="busyOverlay" class="busy-overlay" hidden aria-live="polite">
+      <div class="busy-card"><span class="spinner" aria-hidden="true"></span><span id="busyText"></span></div>
+    </div>
+  </section>
+</main>
+<div id="voidModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="voidTitle">
+  <div class="modal-box">
+    <h2 id="voidTitle">作廢這份病歷</h2>
+    <p class="muted">作廢後會從列表藏起來、不能再改。資料都會留著，之後可以「取消作廢」。</p>
+    <div class="q-opts" id="voidPicks"></div>
+    <textarea id="voidReason" rows="2" placeholder="作廢原因（必填）" maxlength="100"></textarea>
+    <p class="q-err" id="voidErr" style="padding:0 18px"></p>
+    <div class="modal-actions">
+      <button id="voidCancel" type="button">取消</button>
+      <button id="voidOk" type="button" class="danger" disabled>作廢</button>
+    </div>
+  </div>
+</div>
+<div id="qModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="qTitle">
+  <div class="modal-box">
+    <h2 id="qTitle">修改答案</h2>
+    <p class="muted">改完按「套用到病歷」，整份病歷會照新答案重排。現病史不會動；要跟著更新，請再按「AI 重寫現病史」。</p>
+    <div id="qList"></div>
+    <div class="modal-actions">
+      <button id="qCancel" type="button">取消</button>
+      <button id="qApply" type="button" class="primary">套用到病歷</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  // 遠端存取時網址需帶 ?token=（同回饋頁／重播頁）；本機直接可用。
+  var TOKEN = new URLSearchParams(location.search).get("token") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  var dayEl = $("day"), listEl = $("list"), frame = $("frame"), viewer = $("viewer");
+  var current = null;      // 目前打開的病歷 {id, serial, rev, answers, ...}
+  var editing = false;
+  var dirty = false;
+  // srcdoc 換了但還沒載完時，iframe 裡還是上一份 → 先鎖按鈕，免得把上一位病人的內容存進這一份
+  var frameReady = false;
+  // 點膠囊改答案（2026-11-26）：answers = 目前的答案（醫師改過就是改過的），舊病歷沒存答案是 null
+  var answers = null;
+  var answersDirty = false;  // 改過答案、還沒存
+  var textDirty = false;     // 上次重排之後，醫師在病歷上直接改過字（重排會蓋掉，要先問）
+  var piDirty = false;       // 醫師直接改過現病史（AI 重寫會蓋掉，要先問）
+  var busy = false;          // 正在等 AI 重寫或重排：不准換病歷、不准存（回來的結果要對得上同一份）
+  var UI_STYLE_ID = "__doctor_ui";  // 只給醫師畫面看的提示樣式，存檔前拿掉
+  var PI_SEL = '[data-section="pi"]';
+  var EXCLUSIVE = { "沒有": 1, "無": 1, "以上皆無": 1, "說不清楚": 1, "不清楚": 1 };
+  // 從哪個入口開的就打哪一組 API：/admin（本機、Cloudflare email 登入）或 /doctor（測試帳號密碼）
+  var DOCTOR_ENTRY = location.pathname.indexOf("/doctor/") === 0;
+  var RECORDS_API = (DOCTOR_ENTRY ? "/doctor" : "/admin") + "/api/records";
+  // timeoutMs：等太久就放棄（AI 卡住時畫面不會永遠停在「撰寫中」）
+  function postJson(path, body, timeoutMs) {
+    return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+               timeoutMs);
+  }
+
+  function withToken(path) {
+    if (!TOKEN) return path;
+    return path + (path.indexOf("?") === -1 ? "?" : "&") + "token=" + encodeURIComponent(TOKEN);
+  }
+  async function api(path, opts, timeoutMs) {
+    var ctrl = timeoutMs ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs) : null;
+    var res;
+    try {
+      res = await fetch(withToken(path), Object.assign({}, opts, ctrl ? { signal: ctrl.signal } : {}));
+    } catch (e) {
+      if (e.name === "AbortError") throw new Error("等了 " + Math.round(timeoutMs / 60000) + " 分鐘都沒有回應，請稍後再試");
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.status === 403 && !DOCTOR_ENTRY) throw new Error("存取被拒（403）：遠端存取請在網址加上 ?token=<FEEDBACK_ADMIN_TOKEN>。");
+    if (res.status === 401) throw new Error("登入過期或帳號密碼不對，請重新整理頁面再登入一次。");
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* 非 JSON */ }
+    if (!res.ok) {
+      var err = new Error((data && data.detail) || ("伺服器錯誤（" + res.status + "）"));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  function showErr(text) { var e = $("err"); e.textContent = text || ""; e.style.display = text ? "block" : "none"; }
+  function setMsg(text, kind) { var m = $("msg"); m.textContent = text || ""; m.className = kind || ""; }
+  function hhmm(iso) { return iso ? iso.slice(11, 16) : ""; }
+  function escapeHtml(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+
+  function today() {
+    var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 10);
+  }
+
+  function badges(r) {
+    var out = [];
+    out.push(r.status === "confirmed" ? '<span class="b conf">病人已確認</span>' : '<span class="b unconf">病人未確認</span>');
+    if (!r.first_read_at) out.push('<span class="b unread">未讀</span>');
+    // 最新一版是測試帳號存的要標出來：那是正式醫師會看到的內容（2026-11-26 code review）
+    if (r.versions > 0) out.push('<span class="b edited">醫師已修改（第 ' + r.versions + ' 版' +
+      (r.edited_by_test_account ? "，測試帳號" : "") + '）</span>');
+    if (r.voided_at) out.push('<span class="b voided">已作廢：' + escapeHtml(r.void_reason) + '</span>');
+    return out.join("");
+  }
+
+  async function loadList() {
+    try {
+      var data = await api(RECORDS_API + "?day=" + encodeURIComponent(dayEl.value));
+      showErr("");
+      var voided = data.items.filter(function (r) { return r.voided_at; }).length;
+      var items = $("showVoided").checked ? data.items : data.items.filter(function (r) { return !r.voided_at; });
+      $("count").textContent = "共 " + (data.items.length - voided) + " 份" + (voided ? "（另有 " + voided + " 份已作廢）" : "");
+      listEl.innerHTML = items.length ? items.map(function (r) {
+        return '<div class="row' + (current && current.id === r.id ? " active" : "") + (r.voided_at ? " voided" : "") +
+          '" data-id="' + r.id + '">' +
+          '<div class="top"><span class="serial">' + escapeHtml(r.serial || "（無序號）") + '</span>' +
+          '<span class="time">' + hhmm(r.created_at) + '</span></div>' +
+          '<div class="cc">' + escapeHtml(r.chief_complaint) + '</div>' +
+          '<div class="badges">' + badges(r) + '</div></div>';
+      }).join("") : '<div class="list-empty">' +
+        (voided ? "這一天的病歷都作廢了（勾「顯示已作廢」可以看）。" : "這一天還沒有病歷。") + '</div>';
+    } catch (e) {
+      showErr("列表載入失敗：" + e.message);
+    }
+  }
+
+  function setButtons() {
+    var has = !!current && frameReady && !busy;
+    var voided = isVoided();
+    $("editBtn").disabled = !has || editing || voided;
+    $("saveBtn").disabled = !has || !editing;
+    $("cancelBtn").disabled = !has || !editing;
+    $("copyBtn").disabled = !has;
+    $("printBtn").disabled = !has;
+    $("allQBtn").disabled = !has || !answers || voided;
+    $("regenBtn").disabled = !has || !answers || voided;
+    $("voidBtn").disabled = !has;
+    $("voidBtn").textContent = voided ? "取消作廢" : "作廢";
+    $("answerHint").textContent = !current ? "" : voided
+      ? "這份病歷已作廢（" + current.void_reason + "），不能修改；要改請先按「取消作廢」"
+      : (answers ? "點病歷上的病史、感控、摘要，可以改病人的答案"
+                 : "這份是舊病歷，沒有存病人的答案，只能直接改字");
+    viewer.classList.toggle("editing", editing);
+  }
+
+  function isVoided() { return !!(current && current.voided_at); }   // 作廢的只能看、不能改
+  // 存檔／改答案被擋（409）：可能是別的醫師剛作廢了這份，照伺服器的狀態更新按鈕
+  async function syncVoidState(e) {
+    if (!e || e.status !== 409 || !current) return;
+    var rec = current;
+    try {
+      var fresh = await api(RECORDS_API + "/" + rec.id);
+      rec.voided_at = fresh.voided_at; rec.void_reason = fresh.void_reason;
+      if (current === rec) setButtons();
+    } catch (_) { /* 查不到就算了，錯誤訊息已經顯示 */ }
+  }
+
+  // AI 撰寫／重排中：病歷區蓋遮罩、左邊列表和日期不能點、病歷暫時不能打字（打了會被 AI 結果蓋掉）
+  function setBusy(on, text) {
+    busy = on;
+    $("busyText").textContent = text || "";
+    $("busyOverlay").hidden = !on;
+    listEl.classList.toggle("is-busy", on);
+    dayEl.disabled = on;
+    var doc = frame.contentDocument;
+    if (doc && doc.body && editing) doc.body.contentEditable = on ? "false" : "true";
+    setButtons();
+  }
+
+  // 回到「沒有未存的修改」：開病歷、取消、存檔成功都走這裡，免得漏清一個旗標
+  function resetEditState() {
+    editing = false; dirty = false; answersDirty = false; textDirty = false; piDirty = false;
+  }
+
+  function confirmDiscard() {
+    if (busy) { setMsg("AI 還在處理這份病歷，請等它完成再換。", "err"); return false; }
+    return !(editing && dirty) || window.confirm("這份病歷還沒儲存，確定要放棄修改嗎？");
+  }
+
+  function showHtml(html) {
+    frameReady = false;
+    setButtons();
+    frame.srcdoc = html;
+  }
+  function enableEditing(doc) {
+    doc.body.contentEditable = "true";
+    // 每份病歷載入只掛一次（存檔後再按編輯不會重複掛；換病歷時 srcdoc 重載會自然清掉）
+    if (!doc.__dirtyHooked) {
+      // 整個 body 可編輯時 input 事件的 target 是 body，要看游標在哪裡才知道改的是不是現病史
+      doc.addEventListener("input", function () {
+        dirty = true;
+        var sel = doc.getSelection(), n = sel && sel.anchorNode;
+        var el = n && (n.nodeType === 1 ? n : n.parentElement);
+        if (el && el.closest(PI_SEL)) piDirty = true; else textDirty = true;
+      });
+      doc.__dirtyHooked = true;
+    }
+  }
+  // 病歷載好：有存答案的病歷，膠囊／摘要可以點（滑過去有虛線框）；正在編輯就維持可改字
+  frame.addEventListener("load", function () {
+    frameReady = true;
+    var doc = frame.contentDocument;
+    if (doc && doc.body && answers && !isVoided()) {
+      var st = doc.createElement("style");
+      st.id = UI_STYLE_ID;
+      st.textContent = "[data-qid]{cursor:pointer}[data-qid]:hover{outline:2px dashed #0f766e;outline-offset:2px;border-radius:6px}";
+      doc.head.appendChild(st);
+      doc.addEventListener("click", function (e) {
+        var el = e.target.closest && e.target.closest("[data-qid]");
+        if (el) { e.preventDefault(); openQuestions(el.getAttribute("data-qid")); }
+      });
+    }
+    if (doc && doc.body && editing) enableEditing(doc);
+    setButtons();
+  });
+  // 存檔／比對用的 HTML：拿掉醫師畫面專用的提示樣式與可編輯狀態
+  function serializeDoc(doc) {
+    var root = doc.documentElement.cloneNode(true);
+    var st = root.querySelector("#" + UI_STYLE_ID);
+    if (st) st.remove();
+    var body = root.querySelector("body");
+    if (body) body.removeAttribute("contenteditable");
+    return "<!DOCTYPE html>\n" + root.outerHTML;
+  }
+  function parseHtml(html) { return new DOMParser().parseFromString(html, "text/html"); }
+  function piBlock(doc) {
+    var el = doc.querySelector(PI_SEL);
+    if (!el) throw new Error("找不到現病史區塊。");
+    return el;
+  }
+
+  async function openRecord(id) {
+    if (!confirmDiscard()) return;
+    try {
+      var rec = await api(RECORDS_API + "/" + id);
+      current = rec;
+      resetEditState();
+      answers = rec.answers ? Object.assign({}, rec.answers) : null;
+      $("empty").hidden = true; frame.hidden = false;
+      showHtml(rec.html);
+      setMsg(rec.versions ? ("目前顯示醫師修改的第 " + rec.versions + " 版（" + rec.last_edited_at.replace("T", " ") + "）") : "目前顯示 AI 產生的原稿", "");
+      setButtons();
+      loadList();
+    } catch (e) {
+      showErr("病歷載入失敗：" + e.message);
+    }
+  }
+
+  listEl.addEventListener("click", function (e) {
+    var row = e.target.closest(".row");
+    if (row) openRecord(Number(row.getAttribute("data-id")));
+  });
+
+  $("editBtn").addEventListener("click", function () {
+    var doc = frame.contentDocument;
+    if (!doc || !doc.body) return;
+    enableEditing(doc);
+    doc.body.focus();
+    editing = true; dirty = false;
+    setMsg("");
+    setButtons();
+  });
+
+  $("cancelBtn").addEventListener("click", function () {
+    if (!confirmDiscard()) return;
+    resetEditState();
+    answers = current.answers ? Object.assign({}, current.answers) : null;
+    showHtml(current.html);
+    setMsg("已取消修改", "");
+    setButtons();
+  });
+
+  $("saveBtn").addEventListener("click", async function () {
+    var doc = frame.contentDocument;
+    var html = serializeDoc(doc);
+    $("saveBtn").disabled = true;
+    setMsg("儲存中…", "");
+    try {
+      var body = { html: html, base_rev: current.rev };
+      if (answersDirty) body.answers = answers;   // 只改字就不帶，答案沿用上一版
+      var res = await postJson(RECORDS_API + "/" + current.id + "/edit", body);
+      current.html = html; current.versions = res.version; current.rev = res.rev;
+      if (answersDirty) current.answers = Object.assign({}, answers);
+      resetEditState();
+      doc.body.removeAttribute("contenteditable");
+      setMsg("已儲存（第 " + res.version + " 版，" + res.saved_at.replace("T", " ") + "）。AI 原稿與病人原本的答案另外保留。", "ok");
+      setButtons();
+      loadList();
+    } catch (e) {
+      // 存失敗（含 409：開啟後病人改了答案）：留在編輯狀態，改的字不會不見，可先複製起來
+      setMsg("沒有儲存成功：" + e.message, "err");
+      syncVoidState(e);
+      setButtons();
+    }
+  });
+
+  // ── 點膠囊改答案（使用者 2026-11-26 決定 A：套用後整份病歷照新答案重排）──
+  var draft = null;       // 小視窗裡改到一半的答案（按「套用」才算數）
+  var focusQid = null;    // 點的是哪一題；null = 全部問答
+  var shownIds = "";      // 小視窗目前列的是哪些題（改答案多出追問題時才重畫）
+
+  function showQErr(text) {
+    var old = $("qList").querySelector(".q-err");
+    if (old) old.remove();
+    var p = document.createElement("p"); p.className = "q-err";
+    p.textContent = text;
+    $("qList").prepend(p);
+    $("qList").scrollTop = 0;
+  }
+  // 連點好幾個選項時等一下再一起查追問題（每次查詢都會記一筆存取稽核）
+  var refreshTimer = null;
+  function refreshSoon() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refreshQuestions, 300); }
+
+  async function openQuestions(qid) {
+    if (!answers || !frameReady || busy || isVoided()) return;
+    focusQid = qid || null;
+    draft = Object.assign({}, answers);
+    shownIds = "";
+    $("qTitle").textContent = focusQid ? "修改答案" : "全部問答";
+    $("qList").innerHTML = '<p class="muted">載入中…</p>';
+    $("qModal").hidden = false;
+    await refreshQuestions();
+  }
+  function closeQuestions() { clearTimeout(refreshTimer); $("qModal").hidden = true; draft = null; }
+
+  // 點的那題＋它底下的追問題（題目照問診順序排，上一層一定在前面），再加上還沒答的題：
+  // 有些題是看「別題」的答案決定問不問（TOCC 免問），不在 parent 鏈上，不列出來就填不到、永遠套用不了
+  function pickGroup(qs) {
+    if (!focusQid) return qs;
+    var ids = {}; ids[focusQid] = true;
+    qs.forEach(function (q) {
+      if ((q.parent && ids[q.parent]) || !(draft[q.id] || "").trim()) ids[q.id] = true;
+    });
+    return qs.filter(function (q) { return ids[q.id]; });
+  }
+
+  // 回傳：題目有沒有變（多出／少了追問題）
+  async function refreshQuestions() {
+    if (!draft) return false;
+    try {
+      var data = await postJson(RECORDS_API + "/" + current.id + "/questions", { answers: draft });
+      if (!draft) return;  // 等的時候小視窗被關了
+      var group = pickGroup(data.questions);
+      var ids = group.map(function (q) { return q.id; }).join(",");
+      if (ids === shownIds) return false;   // 題目沒變就不重畫（不打斷正在打的字）
+      shownIds = ids;
+      renderQuestions(group);
+      return true;
+    } catch (e) {
+      $("qList").innerHTML = "";
+      showQErr("題目載入失敗：" + e.message);
+    }
+  }
+
+  // 打字框按 Enter＝送出（使用者 2026-11-26），Shift+Enter 換行；注音／倉頡選字時按的 Enter 是「確定這個字」，不是送出（isComposing／keyCode 229）
+  function onSubmitEnter(el, submit) {
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+    });
+  }
+
+  function tokens(v) { return v ? v.split("、") : []; }
+  // 這個答案片段是哪個選項（開頭對得上的最長選項；都對不上就是自由文字）
+  function optionOf(t, opts) {
+    var best = "";
+    opts.forEach(function (o) { if (t.indexOf(o) === 0 && o.length > best.length) best = o; });
+    return best || t;
+  }
+
+  function renderQuestions(group) {
+    var list = $("qList");
+    list.innerHTML = "";
+    if (!group.length) {
+      list.innerHTML = '<p class="muted">依目前的答案，這一題不會被問到。</p>';
+      return;
+    }
+    var patient = current.patient_answers || {};
+    group.forEach(function (q) {
+      var wrap = document.createElement("div");
+      wrap.className = "q" + (focusQid && q.id !== focusQid ? " q-child" : "");
+      wrap.setAttribute("data-qid", q.id);
+      var title = document.createElement("div");
+      title.className = "q-title"; title.textContent = q.q;
+      wrap.appendChild(title);
+
+      var ta = document.createElement("textarea");
+      ta.rows = 2; ta.value = draft[q.id] || "";
+      ta.placeholder = "（沒有回答）";
+      var opts = q.qtype === "yesno" ? ["有", "沒有"] : (q.options || []);
+      var box = document.createElement("div");
+      box.className = "q-opts";
+      function paint() {
+        var cur = ta.value.trim();
+        var picked = q.qtype === "multi"
+          ? tokens(cur).map(function (t) { return optionOf(t, opts); })
+          : [optionOf(cur, opts)];
+        [].forEach.call(box.children, function (b) {
+          b.classList.toggle("on", picked.indexOf(b.textContent) !== -1);
+        });
+      }
+      opts.forEach(function (opt) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = opt;
+        b.addEventListener("click", function () {
+          if (q.qtype !== "multi" || EXCLUSIVE[opt]) {
+            ta.value = opt;
+          } else {   // 複選：按一下加、再按一下拿掉；選一般項就把「沒有」這類拿掉
+            var tk = tokens(ta.value.trim()).filter(function (t) { return !EXCLUSIVE[optionOf(t, opts)]; });
+            var i = tk.map(function (t) { return optionOf(t, opts); }).indexOf(opt);
+            if (i >= 0) tk.splice(i, 1); else tk.push(opt);
+            ta.value = tk.join("、");
+          }
+          draft[q.id] = ta.value.trim();
+          paint();
+          refreshSoon();
+        });
+        box.appendChild(b);
+      });
+      if (opts.length) wrap.appendChild(box);
+      ta.addEventListener("input", function () { draft[q.id] = ta.value.trim(); paint(); });
+      ta.addEventListener("change", refreshQuestions);   // 打完字（離開框）才看要不要多出追問題
+      // Enter：先看這個答案會不會多出追問題，有的話讓醫師先填，沒有才套用
+      onSubmitEnter(ta, async function () {
+        draft[q.id] = ta.value.trim();
+        if (await refreshQuestions() || !draft) return;
+        if (!$("qApply").disabled) applyAnswers();
+      });
+      wrap.appendChild(ta);
+      paint();
+
+      var orig = patient[q.id];
+      if (orig !== undefined && orig !== (draft[q.id] || "")) {
+        var note = document.createElement("div");
+        note.className = "q-patient";
+        note.textContent = "病人原本回答：" + orig;
+        wrap.appendChild(note);
+      }
+      list.appendChild(wrap);
+    });
+  }
+
+  // 把新排好的病歷裡的現病史，換回醫師畫面上原本那段（改答案不動現病史）
+  function keepCurrentPi(newHtml, oldDoc) {
+    var nd = parseHtml(newHtml);
+    piBlock(nd).innerHTML = piBlock(oldDoc).innerHTML;
+    return "<!DOCTYPE html>\n" + nd.documentElement.outerHTML;
+  }
+
+  async function applyAnswers() {
+    if (textDirty && !window.confirm("重排會蓋掉您在病歷上直接改的字（現病史除外）。要繼續嗎？")) return;
+    var rec = current, doc = frame.contentDocument;
+    $("qApply").disabled = true;
+    setBusy(true, "病歷重排中…");
+    try {
+      var data = await postJson(RECORDS_API + "/" + rec.id + "/render", { answers: draft, regen_pi: false }, 60000);
+      if (current !== rec || frame.contentDocument !== doc || !draft) return;   // 等的時候換了病歷或關了視窗
+      var html = keepCurrentPi(data.html, doc);
+      answers = data.answers;
+      answersDirty = true; editing = true; dirty = true; textDirty = false;
+      closeQuestions();
+      showHtml(html);
+      setMsg("已套用：病歷照新答案重排了，還沒儲存。現病史要跟著更新，請按「AI 重寫現病史」。", "ok");
+    } catch (e) {
+      showQErr("沒有套用：" + e.message);
+      syncVoidState(e);
+    } finally {
+      $("qApply").disabled = false;
+      setBusy(false);
+    }
+  }
+
+  async function regenPi() {
+    if (piDirty && !window.confirm("AI 重寫會蓋掉您改過的現病史。要繼續嗎？")) return;
+    var btn = $("regenBtn"), rec = current, doc = frame.contentDocument;
+    btn.textContent = "AI 撰寫中…";
+    setBusy(true, "AI 正在重寫現病史，約 10–30 秒，請稍候…");
+    setMsg("", "");
+    try {
+      var data = await postJson(RECORDS_API + "/" + rec.id + "/render", { answers: answers, regen_pi: true }, 180000);
+      if (current !== rec || frame.contentDocument !== doc) return;   // 防萬一：結果只寫回原本那份
+      piBlock(doc).innerHTML = piBlock(parseHtml(data.html)).innerHTML;   // 只換現病史，其他地方醫師改的字都不動
+      editing = true; dirty = true; piDirty = false;
+      enableEditing(doc);
+      setMsg("AI 已重寫現病史，還沒儲存。請看過再按「儲存」。", "ok");
+    } catch (e) {
+      setMsg("AI 重寫失敗，現病史沒有改：" + e.message, "err");
+      syncVoidState(e);
+    } finally {
+      btn.textContent = "AI 重寫現病史";
+      setBusy(false);
+    }
+  }
+
+  // ── 作廢（不做真的刪除）：列表藏起來、不能再改，資料都留著，可以取消作廢 ──
+  var VOID_REASONS = ["重複", "測試", "病人沒有看診", "填錯人"];
+  VOID_REASONS.forEach(function (r) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = r;
+    b.addEventListener("click", function () { $("voidReason").value = r; refreshVoidOk(); });
+    $("voidPicks").appendChild(b);
+  });
+  function refreshVoidOk() { $("voidOk").disabled = !$("voidReason").value.trim(); }
+  $("voidReason").addEventListener("input", refreshVoidOk);
+  onSubmitEnter($("voidReason"), function () { if (!$("voidOk").disabled) $("voidOk").click(); });
+  function closeVoid() { $("voidModal").hidden = true; }
+  $("voidCancel").addEventListener("click", closeVoid);
+  // 作廢狀態改了：不用重新下載，照存好的那份重畫（膠囊能不能點、按鈕跟著變）、列表重整。
+  // 等回應的時候換了別份病歷，就只更新原本那份的資料和列表，不動畫面。
+  function applyVoid(rec, voidedAt, reason) {
+    rec.voided_at = voidedAt; rec.void_reason = reason;
+    if (current === rec) {
+      resetEditState();   // 作廢前已經問過要不要放棄沒存的修改
+      answers = rec.answers ? Object.assign({}, rec.answers) : null;   // 放棄的改答案不能留著
+      showHtml(rec.html);
+    }
+    loadList();
+    return current === rec;
+  }
+
+  $("voidBtn").addEventListener("click", async function () {
+    var rec = current;
+    if (isVoided()) {   // 取消作廢
+      try {
+        await postJson(RECORDS_API + "/" + rec.id + "/unvoid", {});
+        if (applyVoid(rec, "", "")) setMsg("已取消作廢，可以修改了。", "ok");
+      } catch (e) {
+        setMsg("取消作廢失敗：" + e.message, "err");
+      }
+      return;
+    }
+    if (!confirmDiscard()) return;
+    $("voidReason").value = ""; $("voidErr").textContent = ""; refreshVoidOk();
+    $("voidModal").hidden = false;
+    $("voidReason").focus();
+  });
+  $("voidOk").addEventListener("click", async function () {
+    $("voidOk").disabled = true;
+    try {
+      var rec = current, reason = $("voidReason").value.trim();
+      var res = await postJson(RECORDS_API + "/" + rec.id + "/void", { reason: reason });
+      closeVoid();
+      if (applyVoid(rec, res.voided_at, reason)) setMsg("已作廢。資料還留著，勾「顯示已作廢」可以找回來。", "ok");
+    } catch (e) {
+      $("voidErr").textContent = "沒有作廢：" + e.message;
+      refreshVoidOk();
+    }
+  });
+  $("showVoided").addEventListener("change", loadList);
+  // 測試帳號不能作廢（會從正式醫師的列表藏起來），伺服器也擋
+  if (DOCTOR_ENTRY) $("voidBtn").hidden = true;
+
+  $("allQBtn").addEventListener("click", function () { openQuestions(null); });
+  $("regenBtn").addEventListener("click", regenPi);
+  $("qCancel").addEventListener("click", closeQuestions);
+  $("qApply").addEventListener("click", applyAnswers);
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    if (!$("qModal").hidden) closeQuestions();
+    if (!$("voidModal").hidden) closeVoid();
+  });
+
+  $("copyBtn").addEventListener("click", async function () {
+    var text = frame.contentDocument.body.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    try {
+      await navigator.clipboard.writeText(text);
+      setMsg("已複製文字，可以貼到醫院系統。", "ok");
+    } catch (e) {
+      // 非 https／權限被擋時的備案
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      document.body.removeChild(ta);
+      setMsg(ok ? "已複製文字，可以貼到醫院系統。" : "複製失敗，請在病歷上手動選取文字複製。", ok ? "ok" : "err");
+    }
+  });
+
+  $("printBtn").addEventListener("click", function () { frame.contentWindow.print(); });
+
+  dayEl.value = today();
+  var shownDay = dayEl.value;
+  dayEl.addEventListener("change", function () {
+    if (!confirmDiscard()) { dayEl.value = shownDay; return; }
+    shownDay = dayEl.value;
+    current = null; editing = false; dirty = false;
+    frame.hidden = true; $("empty").hidden = false; setMsg(""); setButtons();
+    loadList();
+  });
+  window.addEventListener("beforeunload", function (e) {
+    if (editing && dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  setButtons();
+  loadList();
+  setInterval(function () { if (!document.hidden) loadList(); }, 30000);  // 分頁沒在看就不輪詢
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) loadList(); });
+})();
+</script>
+</body>
+</html>

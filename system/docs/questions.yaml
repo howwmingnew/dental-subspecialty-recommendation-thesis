@@ -1,0 +1,562 @@
+# =============================================================================
+# 牙科問診題目定義 — 單一事實來源 (SSOT)
+# =============================================================================
+# ★ 本檔會被 app/intake/question_flow.py 於載入時直接讀取並驅動問診流程。
+#   改這裡就等於改系統行為;不要再另外在 .py 裡 hardcode 一份(避免漂移)。
+#   路徑可用環境變數 QUESTIONS_YAML 覆蓋(預設:repo 根/docs/questions.yaml)。
+#   完整人類可讀設計見 docs/問診完整設計.md(權威設計)。
+#
+# 來源:醫師確認版問診流程圖 + 2026-07-04(民國115)醫師修正「腫脹」流程。
+#
+# 欄位:
+#   id             : 題目唯一鍵(供前端存答案、rules.py 判定;勿隨意改,會連動急症偵測)
+#   qtype          : yesno | open | multi
+#                    yesno→前端顯示「有/沒有」快捷鈕
+#                    open →文字作答(可另給 options 當快捷鈕,點一下即送出)
+#                    multi→可複選:前端 toggle 多選、按「下一題」才送出;
+#                          選取項以「、」串成**單一字串**回傳(後端一律當字串處理,
+#                          不要改成陣列——rules/record/tracking 全線假設字串)。
+#                          含「沒有」「以上皆無」的選項與其他選項互斥(前端處理)。
+#   q              : 固定問句(逐字來自流程圖,勿改語意)
+#   short          : 摘要用短標(病歷 chips / key findings 顯示)
+#   options        : (可選) open 題的建議快捷選項
+#   on_affirmative : 答「有/是」才追問的子題(list)      ← 觸發跳題
+#   on_negative    : 答「否/不會/沒有」才追問的子題(list) ← 觸發跳題
+#   combo_only     : (可選 true) 僅「又腫又痛」才納入的題(純腫脹跳過)
+#   auto           : (可選) 此題不問病人,系統自動記為此值(其子題照常展開)
+#   on_option      : (可選) {字: [子題]} 答案含該字才展開(依 yaml 順序;菸酒檳榔問量、女性問懷孕)
+#   skip_if_all    : (可選) [{id, is: affirmative|negative}] 其他題答案全部符合時本題不問
+#   chip_level     : (可選) 病史 chip 有答時的顏色 none|med|alert,未給為 alert(否定仍顯示「無」)
+#   pi_omit_if_negative: (可選 true) 答否定時不送 LLM 寫 PI(收尾補充題,否則會被推論成「與看診無關」)
+#   pi_sentence    : (現病史題必填) AI 版沒採用時程式組句的句型,{a} 放答案(使用者 2026-11-28,見 app/intake/pi_sentences.py)。
+#                    答案是選項(可複選、可帶補充)就直接放;病人自己打的字、語音照原話加「」。不加句號。
+#   pi_options     : (可選) {答案: 整句} 按鈕答案(或有/沒有)用固定句子,比套句型通順。
+#   type_button    : (可選 false) 不給「✏️ 我想打字補充」鈕。使用者 2026-11-26:要「很有把握答案只會是
+#                    這幾個選項」才標,有一點可能答「不清楚/以前有/一點點」的都不要標(例如抗凝血藥、
+#                    發燒、菸酒檳榔都留著)。選項有「其他」的題前端自動不給(按「其他」就能打字)。
+#
+# 分支欄位:
+#   keywords       : 主訴命中此 HPI 分支的關鍵字
+#   absorbs        : (可選) 本分支「吸收」的其他分支 —— 同時命中時只跑本分支
+#   default        : (可選) 無關鍵字命中時的預設分支
+#
+# hpi_common:現病史共用題,不管命中哪幾條分支都先問、只問一次(主任 2026-11-26)。
+#
+# 問診順序:先跑 pmh(共用),再跑 tocc(感控,共用),再跑 hpi_common,最後依主訴命中的 hpi_branches 逐題。
+# =============================================================================
+
+meta:
+  version: "2026-11-28"
+  source: "醫師確認版問診流程圖 + 2026-07-04 醫師修正腫脹流程(純腫/又腫又痛兩套)
+           + 2026-08-12 醫師修正病歷摘要(一年內就診跳病史、病史改選項/複選、新增免疫/癌症/菸酒檳榔題)
+           + 2026-11-22 主任問診修改建議(見 docs/主任回饋_20261122_問診修改清單.md)
+           + 2026-11-26 主任問診修改建議(GitHub issue #5)"
+  labels:
+    - 家庭牙科
+    - 牙周病科
+    - 牙髓病科
+    - 口腔顎面外科
+    - 齒顎矯正科
+    - 贋復假牙科
+    - 特殊需求牙科
+    - 一般行政/櫃檯事務
+  # 非牙科(OOS / OTHER)不進問診,不列於 labels
+
+# ---------------------------------------------------------------------------
+# PMH 身體病史 — 所有主訴共用,最先問
+# ---------------------------------------------------------------------------
+pmh:
+  # 2026-08-12 醫師修正:先問「一年內是否曾在本院牙科就診」。
+  #   答「有」  → 病史沿用先前病歷,整段不重問(病人一年內已填過,每次掛號重問很費工);
+  #              病歷首頁改印提示,引導醫師調閱先前病歷。
+  #   答「沒有」→ on_negative 展開下列完整病史題組(引擎既有的「答否才展開子題」機制,
+  #              不需要為了跳段另外改 question_flow.py)。
+  # ⚠ TOCC 感控段:2026-08-12 起原為「一律照問」;2026-11-22 主任改為「答有 且 14 天內
+  #   沒發燒/感冒症狀 → 跳過其餘 TOCC」(見 tocc 段 skip_if_all)。使用者 11/25 確認照主任做。
+  #
+  # 性別題(2026-11-22 主任新增;使用者 11/25 決定「放第 1 題後面、每個人都問」):
+  #   放在本題 on_affirmative 與 on_negative 的第一題(同一份定義用 yaml anchor 共用),
+  #   答完本題下一題一定是性別,一年內來過的人也會問(懷孕狀態每次可能不同)。
+  - id: pmh_recent_visit
+    qtype: yesno
+    q: "請問您一年內有至嘉基牙科就診嗎?"
+    short: "一年內本院就診"
+    type_button: false   # 來過/沒來過(使用者 11/26 點名)
+    on_affirmative:
+      - &pmh_sex
+        id: pmh_sex
+        qtype: open
+        q: "請問您的性別?"
+        short: "性別"
+        chip_level: none   # 基本資料,不是病史陽性
+        options: [男性, 女性]
+        type_button: false   # 掛號資料就是男/女
+        on_option:
+          女:
+            - id: pmh_pregnancy
+              qtype: multi
+              q: "請問是否有以下狀態?"
+              short: "懷孕/哺乳"
+              options: [懷孕, 哺乳中, 以上皆無]
+    on_negative:
+      - *pmh_sex
+      - id: pmh_systemic
+        qtype: multi
+        q: "有沒有全身性系統性疾病?"
+        short: "系統性疾病"
+        # 2026-11-22 主任修正選項
+        options: [沒有, 高血壓, 高血脂, 心臟病(含心律不整), 糖尿病, 甲狀腺疾病, 洗腎, 身心症, 其他]
+        on_affirmative:
+          # 2026-11-22 主任:改選項;使用者 11/25 補充「要可複選」並加「沒有」(有病不一定有吃藥)
+          - id: pmh_meds
+            qtype: multi
+            q: "有沒有常規用藥?什麼藥?"
+            short: "常規用藥"
+            chip_level: med    # 用藥是參考資訊,藍色不標紅
+            options: [沒有, 降血壓藥, 降血脂藥, 糖尿病藥, 心血管用藥, 精神科用藥, 類固醇, 其他]
+          - id: pmh_anticoag
+            qtype: yesno
+            q: "有沒有服用抗凝血藥?"
+            short: "抗凝血藥"
+      # 2026-11-22 主任修正:拆成兩題,有骨鬆才問骨針/骨鬆藥
+      - id: pmh_osteo
+        qtype: yesno
+        q: "是否有骨質疏鬆症?"
+        short: "骨質疏鬆"
+        on_affirmative:
+          - id: pmh_osteo_med
+            qtype: yesno
+            q: "是否有打骨針或吃骨鬆藥?"
+            short: "骨針/骨鬆藥"
+      - id: pmh_allergy
+        qtype: yesno
+        q: "吃藥會不會過敏?"
+        short: "藥物過敏"
+        # 2026-11-22 主任新增:答「有」追問藥物種類;使用者 11/25 補充「要可複選」
+        on_affirmative:
+          - id: pmh_allergy_drug
+            qtype: multi
+            q: "對什麼類的藥物過敏?"
+            short: "過敏藥物"
+            options: [盤尼西林, 止痛藥, 麻醉藥, 不清楚, 其他]
+      # 傳染病史 — 感控 SOP 要求項目(健保署牙醫門診加強感染管制實施方案 B 級)
+      # 2026-08-12 醫師修正:原問法(直接點名梅毒/愛滋)在臨床上較敏感,改與肝膽腸胃
+      #   疾病併問並改選項作答;愛滋移至 pmh_immune 的「後天免疫不全症」。
+      - id: pmh_infectious
+        qtype: multi
+        q: "有沒有肝膽腸胃疾病、或傳染性疾病?"
+        short: "肝膽腸胃/傳染病史"
+        options: [沒有, B肝, C肝, 肝硬化, 胃潰瘍, 肺結核, 其他]
+        on_affirmative:
+          - id: pmh_infectious_detail
+            qtype: open
+            # 主任 2026-11-26:刪掉「是哪一種?」(上一題已經選了哪一種)
+            q: "目前有在治療或服藥嗎?"
+            short: "肝膽腸胃/傳染病治療"  # 上一題也可能是胃潰瘍、肝硬化,不能只寫傳染病
+            # 2026-11-22 主任新增「沒有」快選鈕;使用者 11/25 改成「沒有在治療」(只寫「沒有」會在病歷印成
+            # 「傳染病種類:沒有」,跟上一列的 B肝 看起來矛盾);「有在治療」按了才打開打字框(決定 D)
+            options: [沒有在治療, 有在治療]
+      # 2026-08-12 醫師新增:免疫性疾病(影響感染風險與術後癒合)
+      - id: pmh_immune
+        qtype: multi
+        q: "有沒有免疫性疾病?"
+        short: "免疫性疾病"
+        options: [沒有, 紅斑性狼瘡, 風濕性關節炎, 後天免疫不全症, 其他]
+      # 2026-08-12 醫師新增:癌症/腫瘤(化放療病史影響拔牙與骨壞死風險 → 需細節)
+      - id: pmh_cancer
+        qtype: yesno
+        q: "是否有癌症或腫瘤?"
+        short: "癌症/腫瘤"
+        # 主任 2026-11-26:原本一題問種類＋治療狀況,拆成兩題,治療狀況改複選
+        on_affirmative:
+          - id: pmh_cancer_type
+            qtype: open
+            q: "是哪一種癌症或腫瘤?"
+            short: "癌症/腫瘤種類"
+          - id: pmh_cancer_status
+            qtype: multi
+            q: "目前治療的狀況是?"
+            short: "癌症/腫瘤治療狀況"
+            options: [已完成治療追蹤中, 化療中, 電療中, 其他]
+      # 2026-08-12 醫師新增:菸酒檳榔(口腔癌與牙周病重要風險因子),醫師指定可複選
+      - id: pmh_habits
+        qtype: multi
+        q: "您是否有抽菸、喝酒、吃檳榔?"
+        short: "菸酒檳榔"
+        options: [抽菸, 喝酒, 吃檳榔, 以上皆無]
+        # 2026-11-22 主任新增:選了哪幾項就追問哪幾項的量(使用者 11/25:選幾個問幾題)
+        on_option:
+          抽菸:
+            - id: pmh_smoke_qty
+              qtype: open
+              q: "抽菸:一天大約幾根?"
+              short: "抽菸(根/天)"
+          喝酒:
+            - id: pmh_drink_qty
+              qtype: open
+              q: "喝酒:一天大約幾罐?"
+              short: "喝酒(罐/天)"
+          檳榔:
+            - id: pmh_betel_qty
+              qtype: open
+              q: "吃檳榔:一天大約幾顆?"
+              short: "檳榔(顆/天)"
+
+# ---------------------------------------------------------------------------
+# TOCC 感控問診 — 所有主訴共用,排在 PMH 之後、HPI 之前
+#
+# 法源:健保署「牙醫門診加強感染管制實施方案」(108/9/27 健保醫字第 1080013359 號)
+#       附件 2 考評表 B.軟體方面 第1項「完備病人預警防範措施」B 級標準:
+#       「詢問病人詳細全身病史、傳染病史及 TOCC(旅遊史/職業史/接觸史/群聚史),
+#         並完整登載病歷首頁。」
+# 欄位版本:台北市牙醫師公會「牙醫診所-病人 TOCC 評估表(防疫聲明書)」
+# 時間範圍:依疾管署致醫界通函第 415 號 —— 旅遊史 14 日內、群聚史近一個月內。
+#
+# ⚠ 稽核要求是「有沒有問」,不是「有沒有病」→ 未作答須在病歷上顯示為「未詢問」,
+#   不可比照 PMH 靜默視為「無」(見 rules.build_tocc_rows)。
+#
+# 2026-11-22 主任修正:一年內來過(pmh_recent_visit 答有)且 14 天內沒發燒/感冒症狀
+#   (tocc_symptom 答沒有)→ 旅遊/職業/接觸/群聚都不問,直接進主訴問診。
+#   條件寫在各題 skip_if_all(用 anchor 共用一份)。病歷上這幾列印「免問」而非「未詢問」。
+#   使用者 11/25 確認照主任做(與 2026-08-12 的「TOCC 一律照問」相反,稽核問起以此為據)。
+# ---------------------------------------------------------------------------
+tocc:
+  - id: tocc_symptom
+    qtype: yesno
+    # 主任 2026-11-26:問句加「咳嗽」;病歷欄名寫出包含哪些症狀
+    q: "最近14天內,您有沒有發燒、咳嗽或類似感冒的症狀?"
+    short: "近期症狀（發燒、咳嗽、上呼吸道症狀等）"
+    on_affirmative:
+      # 2026-11-22 主任修正:改可複選
+      - id: tocc_symptom_detail
+        qtype: multi
+        q: "是哪些症狀?"
+        short: "症狀項目"
+        options:
+          - "發燒(38°C以上)"
+          - "咳嗽"
+          - "流鼻水"
+          - "鼻塞"
+          - "喉嚨痛"
+          - "肌肉痠痛"
+          - "頭痛"
+          - "極度疲倦感"
+          - "其他"
+  - id: tocc_travel
+    qtype: yesno
+    skip_if_all: &skip_returning_no_symptom
+      - {id: pmh_recent_visit, is: affirmative}
+      - {id: tocc_symptom, is: negative}
+    q: "就診前 14 天內,您有沒有出國?"
+    short: "旅遊史 Travel"
+    type_button: false   # 有出國才問去哪裡,細節在追問題
+    on_affirmative:
+      - id: tocc_travel_detail
+        qtype: open
+        q: "去了哪些地方?回國日期是?"
+        short: "旅遊地點與日期"
+  - id: tocc_occupation
+    qtype: open
+    skip_if_all: *skip_returning_no_symptom
+    q: "請問您的職業是?"
+    short: "職業史 Occupation"
+    # 2026-11-22 主任修正:新增軍警/勞工/學生/家管/無工作;「航空服務業工作者」→「航空業者」;
+    #   「旅遊或旅館業」→「服務業」;「以上皆非」→「其他」(選了不強制打字)。
+    #   服務業仍算高風險(rules._TOCC_HIGH_RISK_OCCUPATION;使用者 11/25:寧可誤報)。
+    options:
+      - "醫事機構工作者"
+      - "禽畜販賣業者"
+      - "航空業者"
+      - "交通運輸業(如司機)"
+      - "服務業"
+      - "軍警"
+      - "勞工"
+      - "學生"
+      - "家管"
+      - "無工作(含退休)"
+      - "其他"
+  # 2026-11-22 主任修正題目文字:豬貓狗等動物 → 野生動物
+  - id: tocc_contact
+    qtype: yesno
+    skip_if_all: *skip_returning_no_symptom
+    q: "最近14天內,您有沒有接觸過發燒或有呼吸道症狀的人?或接觸過禽鳥、野生動物?"
+    short: "接觸史 Contact"
+    on_affirmative:
+      - id: tocc_contact_detail
+        qtype: open
+        q: "接觸到的是什麼?"
+        short: "接觸對象"
+        options:
+          - "發燒或類流感症狀的人"
+          - "禽鳥類(雞、鴨等)"
+          - "野生動物"
+          - "其他"
+  # 2026-11-22 主任修正題目文字
+  - id: tocc_cluster
+    qtype: yesno
+    skip_if_all: *skip_returning_no_symptom
+    q: "最近一個月內,您身邊的同事或親友有沒有出現「發燒/上呼吸道」的症狀?"
+    short: "群聚史 Cluster"
+    on_affirmative:
+      - id: tocc_cluster_detail
+        qtype: open
+        q: "是誰?出現什麼症狀?"
+        short: "群聚對象"
+        options:
+          - "家人也有發燒或類流感症狀"
+          - "朋友也有發燒或類流感症狀"
+          - "同事也有發燒或類流感症狀"
+          - "其他"
+
+# ---------------------------------------------------------------------------
+# HPI 分支 — 依主訴關鍵字選;順序即多命中時的問診順序
+# ---------------------------------------------------------------------------
+# 主任 2026-11-26:「請問這個情況持續多久了?」每一種主訴都要問(流血、痛、缺牙…)。
+#   使用者 11/28 決定:所有主訴共用一題、只問一次(多主訴不重複),放現病史第一題;
+#   原本疼痛的「請問這樣痛多久了?」(pain_duration)與腫脹的「什麼時候開始腫起來的?」(swell_onset)拿掉。
+hpi_common:
+  - id: hpi_duration
+    qtype: open
+    q: "請問這個情況持續多久了?"
+    short: "持續多久"
+    # 照問句說「這個情況」不說「症狀」:假牙、拔牙的人不一定有症狀;病人也常答「3天前」這種時間點
+    pi_sentence: "問到這個情況持續多久，病人回答{a}"
+    pi_options: {今天: "這個情況今天開始", 幾天前: "這個情況約幾天前開始", 一週前: "這個情況約一週前開始", 更久: "這個情況已持續超過一週"}
+    # 「沒有不舒服」給洗牙/檢查這種沒症狀的人(使用者 11/28):選了不進病程時間軸、不送 LLM 寫 PI,
+    #   不然會被寫成「今天症狀出現」。
+    options: [今天, 幾天前, 一週前, 更久, 沒有不舒服]
+    pi_omit_if_negative: true
+
+hpi_branches:
+
+  疼痛:
+    keywords: [痛, 酸, 抽, 刺, 敏感]
+    questions:
+      # 2026-08-12 醫師修正:部位可複選(病人常同時多處痛)
+      - id: pain_site
+        qtype: multi
+        q: "哪個部位覺得痛?"
+        short: "部位"
+        pi_sentence: "疼痛位於{a}"
+        pi_options: {說不清楚: "病人說不清楚疼痛的位置"}
+        options: [左上, 右上, 左下, 右下, 說不清楚]
+      # 「痛多久」2026-11-26 起改成 hpi_common 的 hpi_duration(每種主訴都問)
+      # 2026-08-12 醫師修正:痛感可複選(酸痛合併刺痛等混合痛感很常見)
+      # 2026-11-22 主任修正:題目縮短,新增「咬痛」「其他」
+      - id: pain_quality
+        qtype: multi
+        q: "是怎麼樣的痛感?"
+        short: "痛感"
+        pi_sentence: "痛感為{a}"
+        options: [酸痛, 刺痛, 陣痛, 悶痛, 咬痛, 其他]
+      - id: pain_episode
+        qtype: open
+        q: "每次痛會持續多久?幾秒、幾分鐘、還是一直痛?"
+        short: "每次持續"
+        pi_sentence: &pi_episode_s "每次疼痛的持續情形為{a}"
+        pi_options: &pi_episode_o {幾秒: "每次疼痛持續幾秒", 幾分鐘: "每次疼痛持續幾分鐘", 一直痛: "疼痛呈持續性，一直痛"}
+        options: [幾秒, 幾分鐘, 一直痛]
+      - id: pain_thermal
+        qtype: yesno
+        q: "吃冷吃熱會不會比較痛?"
+        short: "冷熱"
+        pi_sentence: &pi_thermal_s "問到吃冷吃熱會不會比較痛，病人回答{a}"
+        pi_options: &pi_thermal_o {有: "吃冷或吃熱會比較痛", 沒有: "吃冷吃熱不會比較痛"}
+        on_negative:
+          - id: pain_aggravate
+            qtype: open
+            q: "什麼情況下會更痛?"
+            short: "什麼更痛"
+            pi_sentence: &pi_aggravate_s "病人表示更痛的情況為{a}"
+            pi_options: &pi_aggravate_o {沒有: "沒有特別會更痛的情況"}
+      - id: pain_prevtx
+        qtype: open
+        q: "之前有做過什麼治療嗎?多久之前呢?"
+        short: "先前治療"
+        pi_sentence: &pi_prevtx_s "先前治療為{a}"
+        pi_options: &pi_prevtx_o {沒有: "之前沒有做過治療", 有做過: "之前做過治療，但沒有說明內容"}
+        # 醫師 2026-09-09:大多數病人這題就是「沒有」,給一顆快選鈕免打字。
+        # 治療內容與時間差異太大列不完,所以只給「沒有」;「有做過」只負責打開打字框讓病人自己描述。
+        options: [沒有, 有做過]  # 「有做過」按了才打開打字框(使用者 11/25 決定 D)
+
+  # 腫脹:2026-07-04 醫師修正 —— 依主訴分兩套走法(見 docs/問診完整設計.md §5.2)
+  #   純腫脹(主訴只有腫)→ 舊流程:site→face→fever→trismus→prevtx(不問疼痛;持續多久已在 hpi_common 先問)
+  #   又腫又痛(主訴同時命中疼痛關鍵字)→ 於 trismus 後、prevtx 前插入疼痛子流程;
+  #     swell_pain 標 combo_only(僅又腫又痛納入)+ auto:「有」(自動記有,不問病人)。
+  #   急症條件(臉腫 且(發燒 或 張口受限))由 rules.detect_urgency 判定,不變。
+  腫脹:
+    keywords: [腫, 脹, 發炎, 化膿]
+    absorbs: [疼痛]
+    questions:
+      # 2026-08-12:比照 pain_site 改可複選(醫師未明示,經確認後一併調整以求一致)
+      - id: swell_site
+        qtype: multi
+        q: "哪個部位覺得腫?"
+        short: "腫脹部位"
+        pi_sentence: "腫脹位於{a}"
+        pi_options: {說不清楚: "病人說不清楚腫脹的位置"}
+        options: [左上, 右上, 左下, 右下, 說不清楚]
+      # 「什麼時候開始腫」2026-11-26 拿掉,由 hpi_common 的 hpi_duration 代替(使用者 11/28 決定)
+      - id: swell_face
+        qtype: yesno
+        q: "請問臉部看起來也有腫脹嗎?"
+        short: "臉部腫脹"
+        pi_sentence: "問到臉部是否也有腫脹，病人回答{a}"
+        pi_options: {有: "臉部也有腫脹", 沒有: "臉部沒有腫脹"}
+      - id: swell_fever
+        qtype: yesno
+        q: "有沒有發燒或全身不舒服的感覺?"
+        short: "發燒全身"
+        pi_sentence: "問到有沒有發燒或全身不舒服，病人回答{a}"
+        pi_options: {有: "有發燒或全身不舒服的感覺", 沒有: "沒有發燒或全身不舒服的感覺"}
+      - id: swell_trismus
+        qtype: yesno
+        q: "嘴巴會不會打不開?"
+        short: "張口"
+        pi_sentence: "問到嘴巴會不會打不開，病人回答{a}"
+        pi_options: {有: "嘴巴會打不開", 沒有: "嘴巴不會打不開"}
+      # ── 以下僅「又腫又痛」納入;swell_pain 自動記「有」不問病人 ──
+      - id: swell_pain
+        qtype: yesno
+        q: "有伴隨疼痛嗎?"
+        short: "伴隨疼痛"
+        combo_only: true
+        auto: "有"
+        on_affirmative:
+          - id: swell_pain_episode
+            qtype: open
+            q: "每次痛會持續多久?幾秒、幾分鐘、還是一直痛?"
+            short: "每次持續"
+            pi_sentence: *pi_episode_s
+            pi_options: *pi_episode_o
+            options: [幾秒, 幾分鐘, 一直痛]
+          - id: swell_pain_thermal
+            qtype: yesno
+            q: "吃冷吃熱會不會比較痛?"
+            short: "冷熱"
+            pi_sentence: *pi_thermal_s
+            pi_options: *pi_thermal_o
+            on_negative:
+              - id: swell_pain_aggravate
+                qtype: open
+                q: "什麼情況下會更痛?"
+                short: "什麼更痛"
+                pi_sentence: *pi_aggravate_s
+                pi_options: *pi_aggravate_o
+      # ── 一律最後問 ──
+      - id: swell_prevtx
+        qtype: open
+        q: "之前有做過什麼治療嗎?多久之前呢?"
+        short: "先前治療"
+        pi_sentence: *pi_prevtx_s
+        pi_options: *pi_prevtx_o
+        # 同 pain_prevtx:只給「沒有」快選鈕(醫師 2026-09-09)。
+        options: [沒有, 有做過]  # 「有做過」按了才打開打字框(使用者 11/25 決定 D)
+
+  牙齦流血:
+    keywords: [流血, 出血, 血]
+    questions:
+      - id: bleed_when
+        qtype: open
+        q: "牙齦在什麼情況下出血?是刷牙時,還是會自己流血?"
+        short: "出血情境"
+        pi_sentence: "牙齦出血的情境為{a}"
+        pi_options: {刷牙時: "刷牙時牙齦會出血", 會自己流血: "牙齦會自己流血"}
+        options: [刷牙時, 會自己流血, 其他]
+      - id: bleed_mobility
+        qtype: yesno
+        q: "有沒有牙齒鬆動的感覺?"
+        short: "牙齒鬆動"
+        pi_sentence: "問到有沒有牙齒鬆動的感覺，病人回答{a}"
+        pi_options: {有: "有牙齒鬆動的感覺", 沒有: "沒有牙齒鬆動的感覺"}
+        # 醫師 2026-09-09 R12:又流血又要拔牙時不必問鬆動,該組合 4 題降 3 題。
+        # 只在這個組合刪 —— 單純流血、+疼痛、+假牙/植牙仍照問(見 test_combo_skip.py)。
+        skip_when_combo_with: [拔牙]
+      - id: bleed_bite
+        qtype: yesno
+        q: "會感覺咬起來怪怪的、或是某顆牙特別高嗎?"
+        short: "咬合"
+        pi_sentence: "問到咬起來會不會怪怪的、或某顆牙特別高，病人回答{a}"
+        pi_options: {有: "咬起來會怪怪的，或某顆牙特別高", 沒有: "咬起來不會怪怪的，也沒有哪顆牙特別高"}
+      - id: bleed_prevtx
+        qtype: open
+        q: "之前有做過什麼治療嗎?"
+        short: "先前治療"
+        # 跟疼痛的「之前有做過什麼治療」題目字不同,兩題都會問 → 句子要說是哪一件事,不然會出現兩句「之前沒有做過治療」
+        pi_sentence: "牙齦出血方面，先前治療為{a}"
+        pi_options: {沒有: "牙齦出血方面，之前沒有做過治療", 有做過: "牙齦出血方面，之前做過治療，但沒有說明內容"}
+        # 2026-11-22 主任新增「沒有」快選鈕(比照 pain_prevtx/swell_prevtx)
+        options: [沒有, 有做過]  # 「有做過」按了才打開打字框(使用者 11/25 決定 D)
+
+  假牙/植牙:
+    keywords: [假牙, 植牙, 缺牙, 做牙, 活動假牙]
+    questions:
+      - id: prosth_site
+        qtype: open
+        q: "哪個部位想做假牙(植牙)呢?"
+        short: "部位"
+        pi_sentence: "想做假牙（植牙）的部位為{a}"
+      - id: prosth_reason
+        qtype: open
+        q: "想做假牙(植牙)的原因是什麼?"
+        short: "想做原因"
+        pi_sentence: "想做假牙（植牙）的原因為{a}"
+      - id: prosth_other
+        qtype: open
+        q: "目前口內有沒有其他不舒服的狀況?"
+        short: "其他不適"
+        pi_sentence: "問到目前口內有沒有其他不舒服的狀況，病人回答{a}"
+        pi_options: {沒有: "目前口內沒有其他不舒服的狀況"}
+
+  拔牙:
+    keywords: [拔牙, 拔掉, 拔了, 想拔]
+    questions:
+      - id: ext_tooth
+        qtype: open
+        q: "想拔哪一顆牙齒呢?"
+        short: "拔哪顆"
+        pi_sentence: "想拔的牙齒為{a}"
+      - id: ext_symptom
+        qtype: open
+        q: "目前牙齒有沒有不舒服的狀況?"
+        short: "目前不適"
+        pi_sentence: "問到目前牙齒有沒有不舒服的狀況，病人回答{a}"
+        pi_options: {沒有: "目前牙齒沒有不舒服的狀況"}
+      - id: ext_history
+        qtype: yesno
+        q: "之前有拔牙的經歷嗎?"
+        short: "拔牙史"
+        pi_sentence: "問到之前有沒有拔牙的經歷，病人回答{a}"
+        pi_options: {有: "之前有拔牙的經歷", 沒有: "之前沒有拔牙的經歷"}
+        type_button: false   # 有拔過才問細節(ext_history_detail)
+        on_affirmative:
+          - id: ext_history_detail
+            qtype: open
+            q: "拔牙後有沒有特殊的狀況?"
+            short: "拔牙後狀況"
+            pi_sentence: "之前拔牙後的特殊狀況為{a}"
+            pi_options: {沒有: "之前拔牙後沒有特殊狀況"}
+      - id: ext_anesthesia
+        qtype: yesno
+        q: "曾經對牙科麻藥過敏嗎?"
+        short: "麻藥過敏"
+        pi_sentence: "問到是否曾對牙科麻藥過敏，病人回答{a}"
+        pi_options: {有: "曾經對牙科麻藥過敏", 沒有: "不曾對牙科麻藥過敏"}
+
+  其他:
+    default: true
+    keywords: []
+    questions:
+      - id: other_symptom
+        qtype: open
+        q: "目前口內有沒有不舒服的狀況?"
+        short: "口內不適"
+        # 「其他」分支什麼答案都有（想洗牙、口臭…），套「不舒服的狀況為…」會變成「不舒服的狀況為「想要洗牙」」
+        pi_sentence: "問到目前口內有沒有不舒服的狀況，病人回答{a}"
+        pi_options: {沒有: "目前口內沒有不舒服的狀況"}
+      - id: other_more
+        qtype: open
+        q: "還有其他您想告訴我,或覺得對今天的看診有關係的事情嗎?"
+        short: "其他補充"
+        pi_sentence: "病人另外補充{a}"
+        pi_omit_if_negative: true   # 2026-11-22 主任截圖:答「沒有」被推論成「洗牙與看診無關」

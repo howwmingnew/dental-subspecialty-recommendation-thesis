@@ -1,0 +1,564 @@
+{
+  "records": [
+    {
+      "idx": 18,
+      "category": "multicorrect",
+      "gt": "口腔顎面外科",
+      "ai_set": [
+        "口腔顎面外科",
+        "牙髓病科"
+      ],
+      "phys_primary": "口腔顎面外科",
+      "phys_accept": [
+        "口腔顎面外科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 49,
+      "category": "multicorrect",
+      "gt": "特殊需求牙科",
+      "ai_set": [
+        "牙周病科",
+        "特殊需求牙科"
+      ],
+      "phys_primary": "特殊需求牙科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科",
+        "特殊需求牙科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 58,
+      "category": "multicorrect",
+      "gt": "牙周病科",
+      "ai_set": [
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "phys_primary": "牙髓病科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": false,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 65,
+      "category": "multicorrect",
+      "gt": "一般行政/櫃檯事務",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "特殊需求牙科"
+      ],
+      "phys_primary": "特殊需求牙科",
+      "phys_accept": [
+        "一般行政/櫃檯事務",
+        "特殊需求牙科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": false,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 72,
+      "category": "multicorrect",
+      "gt": "牙髓病科",
+      "ai_set": [
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "phys_primary": "牙髓病科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 94,
+      "category": "multicorrect",
+      "gt": "齒顎矯正科",
+      "ai_set": [
+        "贋復假牙科",
+        "齒顎矯正科"
+      ],
+      "phys_primary": "齒顎矯正科",
+      "phys_accept": [
+        "贋復假牙科",
+        "齒顎矯正科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 104,
+      "category": "multicorrect",
+      "gt": "口腔顎面外科",
+      "ai_set": [
+        "口腔顎面外科",
+        "牙髓病科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "口腔顎面外科",
+        "家庭牙科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": false,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 119,
+      "category": "multicorrect",
+      "gt": "牙髓病科",
+      "ai_set": [
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "phys_primary": "牙髓病科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 120,
+      "category": "multicorrect",
+      "gt": "家庭牙科",
+      "ai_set": [
+        "家庭牙科",
+        "牙髓病科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 127,
+      "category": "multicorrect",
+      "gt": "口腔顎面外科",
+      "ai_set": [
+        "口腔顎面外科",
+        "牙髓病科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "口腔顎面外科",
+        "家庭牙科",
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": false,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 131,
+      "category": "multicorrect",
+      "gt": "牙髓病科",
+      "ai_set": [
+        "牙周病科",
+        "牙髓病科"
+      ],
+      "phys_primary": "牙周病科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": false,
+      "exact_match": false,
+      "primary_eq_gt": false,
+      "gt_in_accept": false,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": [
+        "牙髓病科"
+      ]
+    },
+    {
+      "idx": 135,
+      "category": "multicorrect",
+      "gt": "齒顎矯正科",
+      "ai_set": [
+        "口腔顎面外科",
+        "齒顎矯正科"
+      ],
+      "phys_primary": "齒顎矯正科",
+      "phys_accept": [
+        "口腔顎面外科",
+        "齒顎矯正科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 141,
+      "category": "multicorrect",
+      "gt": "一般行政/櫃檯事務",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "特殊需求牙科"
+      ],
+      "phys_primary": "一般行政/櫃檯事務",
+      "phys_accept": [
+        "一般行政/櫃檯事務"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": false,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": [
+        "特殊需求牙科"
+      ]
+    },
+    {
+      "idx": 12,
+      "category": "weak",
+      "gt": "家庭牙科",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "家庭牙科"
+      ],
+      "phys_primary": "牙周病科",
+      "phys_accept": [
+        "一般行政/櫃檯事務",
+        "家庭牙科",
+        "牙周病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": false,
+      "gt_in_accept": true,
+      "phys_added": [
+        "牙周病科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 22,
+      "category": "weak",
+      "gt": "口腔顎面外科",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "口腔顎面外科"
+      ],
+      "phys_primary": "口腔顎面外科",
+      "phys_accept": [
+        "口腔顎面外科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": false,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": [
+        "一般行政/櫃檯事務"
+      ]
+    },
+    {
+      "idx": 98,
+      "category": "weak",
+      "gt": "一般行政/櫃檯事務",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "家庭牙科"
+      ],
+      "phys_primary": "一般行政/櫃檯事務",
+      "phys_accept": [
+        "一般行政/櫃檯事務"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": false,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": [
+        "家庭牙科"
+      ]
+    },
+    {
+      "idx": 139,
+      "category": "weak",
+      "gt": "家庭牙科",
+      "ai_set": [
+        "一般行政/櫃檯事務",
+        "家庭牙科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "口腔顎面外科",
+        "家庭牙科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": false,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "口腔顎面外科"
+      ],
+      "ai_only": [
+        "一般行政/櫃檯事務"
+      ]
+    },
+    {
+      "idx": 50,
+      "category": "model_error",
+      "gt": "口腔顎面外科",
+      "ai_set": [
+        "口腔顎面外科"
+      ],
+      "phys_primary": "口腔顎面外科",
+      "phys_accept": [
+        "口腔顎面外科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 67,
+      "category": "model_error",
+      "gt": "牙髓病科",
+      "ai_set": [
+        "牙髓病科"
+      ],
+      "phys_primary": "牙髓病科",
+      "phys_accept": [
+        "牙髓病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 68,
+      "category": "model_error",
+      "gt": "家庭牙科",
+      "ai_set": [
+        "家庭牙科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "家庭牙科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 71,
+      "category": "model_error",
+      "gt": "牙周病科",
+      "ai_set": [
+        "牙周病科"
+      ],
+      "phys_primary": "牙周病科",
+      "phys_accept": [
+        "牙周病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": true,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [],
+      "ai_only": []
+    },
+    {
+      "idx": 89,
+      "category": "model_error",
+      "gt": "牙周病科",
+      "ai_set": [
+        "牙周病科"
+      ],
+      "phys_primary": "牙周病科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "家庭牙科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 110,
+      "category": "model_error",
+      "gt": "家庭牙科",
+      "ai_set": [
+        "家庭牙科"
+      ],
+      "phys_primary": "家庭牙科",
+      "phys_accept": [
+        "家庭牙科",
+        "牙周病科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "牙周病科"
+      ],
+      "ai_only": []
+    },
+    {
+      "idx": 116,
+      "category": "model_error",
+      "gt": "齒顎矯正科",
+      "ai_set": [
+        "齒顎矯正科"
+      ],
+      "phys_primary": "齒顎矯正科",
+      "phys_accept": [
+        "贋復假牙科",
+        "齒顎矯正科"
+      ],
+      "filled": true,
+      "ai_subset_of_phys": true,
+      "exact_match": false,
+      "primary_eq_gt": true,
+      "gt_in_accept": true,
+      "phys_added": [
+        "贋復假牙科"
+      ],
+      "ai_only": []
+    }
+  ],
+  "summary": {
+    "multicorrect": {
+      "n": 13,
+      "ai_subset_of_phys": 11,
+      "exact_match": 5,
+      "primary_ne_gt": 5,
+      "gt_dropped": 1,
+      "widened_beyond_ai": 7,
+      "collapsed_to_single": 1
+    },
+    "weak": {
+      "n": 4,
+      "ai_subset_of_phys": 1,
+      "exact_match": 0,
+      "primary_ne_gt": 1,
+      "gt_dropped": 0,
+      "widened_beyond_ai": 2,
+      "collapsed_to_single": 2
+    },
+    "model_error": {
+      "n": 7,
+      "ai_subset_of_phys": 7,
+      "exact_match": 4,
+      "primary_ne_gt": 0,
+      "gt_dropped": 0,
+      "widened_beyond_ai": 3,
+      "collapsed_to_single": 4
+    }
+  }
+}

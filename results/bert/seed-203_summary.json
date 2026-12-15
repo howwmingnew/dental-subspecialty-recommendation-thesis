@@ -1,0 +1,26 @@
+{
+ "seed": 203,
+ "model": "ckiplab/bert-base-chinese",
+ "tokenizer": "google-bert/bert-base-chinese",
+ "best_epoch": 10,
+ "val_acc": 0.8494,
+ "n_train": 1945,
+ "in_scope_top1": 117,
+ "in_scope_top2": 130,
+ "n_in_scope": 142,
+ "oos_reject_top1": 181,
+ "n_oos": 400,
+ "oos_reject_by_subtype": {
+  "a": "38/100",
+  "b": "10/100",
+  "c": "54/100",
+  "d": "79/100"
+ },
+ "hparams": {
+  "max_len": 128,
+  "batch": 16,
+  "lr": 2e-05,
+  "epochs": 10,
+  "warmup": 0.1
+ }
+}

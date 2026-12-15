@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>使用者互動全紀錄</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>使用者互動全紀錄</h1>
+      <p class="subtitle">逐格重播與匯出（唯讀，僅供內部分析使用）</p>
+    </div>
+    <div class="stats" aria-live="polite">
+      <div class="stat"><span class="label">場次</span><span class="value" id="statSessions">–</span></div>
+      <div class="stat"><span class="label">有產生病歷</span><span class="value" id="statCompleteRate">–</span></div>
+      <div class="stat" title="一半的人比這個快、一半比這個慢；不受「分頁開著沒關」的極端值拉歪"><span class="label">時長中位數</span><span class="value" id="statMedianDuration">–</span></div>
+      <div class="stat"><span class="label">事件</span><span class="value" id="statEvents">–</span></div>
+    </div>
+  </header>
+
+  <div class="toolbar card">
+    <div class="seg" id="rangeSeg" role="group" aria-label="時間範圍">
+      <button type="button" data-range="today">今天</button>
+      <button type="button" data-range="7d">近 7 天</button>
+      <button type="button" data-range="all" class="on">全部</button>
+      <button type="button" data-range="custom">自訂</button>
+    </div>
+    <span class="custom-range" id="customRange" hidden>
+      <input type="datetime-local" id="filterSince" aria-label="起"> –
+      <input type="datetime-local" id="filterUntil" aria-label="迄">
+      <button type="button" id="applyTimeBtn" class="ghost">套用</button>
+    </span>
+    <label class="chk"><input type="checkbox" id="hideEmpty" checked> 隱藏只開首頁就走的<span id="emptyCount"></span></label>
+    <label class="chk"><input type="checkbox" id="filterCompleted"> 只看有產生病歷的</label>
+    <input type="search" id="filterStudyId" placeholder="搜尋研究編號或填單序號" aria-label="搜尋研究編號或填單序號，例如 A-001、1126-006" title="例如 A-001、1126-006、006；只篩畫面，不影響匯出">
+    <span class="grow"></span>
+    <button type="button" id="refreshBtn" class="ghost">↻ 重新整理</button>
+    <div class="seg" role="group" aria-label="匯出" title="匯出這段時間的全部場次（不受勾選、研究編號、隱藏影響）">
+      <button type="button" id="exportJsonBtn">匯出 JSON</button>
+      <button type="button" id="exportCsvBtn">CSV</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <section class="pane card" aria-label="場次清單">
+      <div class="bulk-bar" id="bulkBar" hidden>
+        <span id="bulkText"></span>
+        <button type="button" id="deleteSelectedBtn" class="danger">刪除…</button>
+        <button type="button" id="clearSelBtn" class="ghost">取消勾選</button>
+        <span id="confirmBar" class="confirm-bar" hidden>
+          <span id="confirmText">確定刪除？此操作無法復原</span>
+          <button type="button" id="confirmDeleteBtn" class="danger">確定刪除</button>
+          <button type="button" id="cancelDeleteBtn" class="ghost">不要刪</button>
+        </span>
+      </div>
+      <div id="listWrap" class="pane-scroll"><div class="loading">載入中…</div></div>
+    </section>
+    <section class="pane card" aria-label="逐格重播" id="detailPane">
+      <div id="detailWrap"><div class="detail-empty">點左邊任一個場次，看這位病人從頭到尾做了什麼。<br><span class="muted">也可以用鍵盤 ↑ ↓ 換場次。</span></div></div>
+    </section>
+  </div>
+</div>
+
+<div id="recModal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="recModalTitle">
+    <div class="modal-head"><strong id="recModalTitle">病歷</strong><button type="button" id="recModalClose" class="ghost">✕ 關閉（Esc）</button></div>
+    <iframe class="modal-frame" id="recModalFrame" sandbox="" title="病歷內容（放大）"></iframe>
+  </div>
+</div>
+
+<script src="admin-shared.js"></script>
+<script src="replay-player.js"></script>
+<script>
+  // 每位看的人自己的小偏好（看重點還是全部、預設開哪個分頁）。存不了就用預設值，不影響功能。
+  function prefGet(k, dflt) { try { return localStorage.getItem("replay." + k) || dflt; } catch (e) { return dflt; } }
+  function prefSet(k, v) { try { localStorage.setItem("replay." + k, v); } catch (e) { /* 私密視窗等：不記也沒關係 */ } }
+
+  // 遠端存取時本頁 URL 需帶 ?token=（見 feedback/auth.py 同一套機制）；
+  // 讀出後轉附給所有 API 呼叫（含匯出連結）。本機（127.0.0.1）使用時無 token 也能動。
+  const ADMIN_TOKEN = new URLSearchParams(location.search).get("token") || "";
+  const NARROW = window.matchMedia("(max-width: 980px)");   // 跟 CSS 的上下排斷點同一個
+  const DETAIL_EMPTY_HTML = document.getElementById("detailWrap").innerHTML;   // 右欄還沒選場次時的提示
+
+  let allSessions = [];           // 伺服器回來的（時間範圍、只看有病歷）
+  let sessions = [];              // 再套上畫面上的篩選（研究編號、隱藏空場次）＝清單上看到的
+  let selectedIds = new Set();    // 勾選待刪除的 session_id
+  let currentSessionId = null;    // 右欄正在顯示的場次
+  let currentSession = null;
+  let currentEvents = [];         // 右欄目前的事件列表
+  let currentQn = {};             // 這個場次的題目 id → 簡稱（換場次時算一次）
+  let currentHidden = [];         // 「重點」模式要藏哪幾筆（跟 currentEvents 一一對應）
+  let expandedEventIdx = null;    // 展開中的事件 index（在 currentEvents 內）
+  let currentRecord = null;       // 這個場次的病歷（AI 原稿＋醫師各版）；沒產生病歷是 null
+  let recordView = null;          // 病歷區塊正在看哪一版：0＝AI 原稿，N＝醫師第 N 版
+  let recordError = "";           // 病歷讀取失敗的原因（跟「這個場次沒有病歷」分開，不可混為一談）
+  let preferredTab = prefGet("tab", "timeline");   // 想看哪個分頁；這個場次沒病歷時暫時改看時間軸
+  let timelineMode = prefGet("mode", "key");       // key＝重點、all＝全部事件
+
+  function qs(params) {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params || {})) {
+      if (v !== null && v !== undefined && v !== "") p.set(k, v);
+    }
+    if (ADMIN_TOKEN) p.set("token", ADMIN_TOKEN);
+    return p.toString();
+  }
+
+  async function apiGet(path, params) {
+    const res = await fetch(path + "?" + qs(params));
+    if (res.status === 403) throw new Error("存取被拒（403）：遠端存取請在網址加上 ?token=<FEEDBACK_ADMIN_TOKEN>。");
+    if (!res.ok) throw new Error("讀取失敗：HTTP " + res.status);
+    return res.json();
+  }
+
+  // 只開了首頁就走（沒主訴、沒作答、沒病歷、沒出錯）：真實使用裡占一大半，會把清單和統計洗掉
+  function isEmptySession(s) {
+    return !s.chief_complaint && !(s.answered_count > 0) && !s.completed && !s.has_error;
+  }
+
+  // ── 統計：從清單上看得到的場次算，沒有獨立統計 API ──
+  function renderStats() {
+    const total = sessions.length;
+    const completed = sessions.filter((s) => s.completed).length;
+    const med = median(sessions.filter((s) => typeof s.duration_ms === "number").map((s) => s.duration_ms));
+    document.getElementById("statSessions").textContent = total;
+    document.getElementById("statCompleteRate").innerHTML = total
+      ? `${completed} <small>(${Math.round((completed / total) * 100)}%)</small>` : "–";
+    document.getElementById("statMedianDuration").textContent = fmtDuration(med);
+    document.getElementById("statEvents").textContent =
+      sessions.reduce((a, s) => a + (s.event_count || 0), 0).toLocaleString("zh-TW");
+  }
+
+  function statusPillHtml(s) {
+    const main = s.completed
+      ? `<span class="pill done">✓ 完成</span>`
+      : `<span class="pill abandoned">停在${escapeHtml(stageName(s.abandoned_at_stage))}</span>`;
+    return main + (s.has_error ? ` <span class="pill err" title="這個場次有系統或前端錯誤，點進去看紅色的那筆">⚠ 有錯誤</span>` : "");
+  }
+
+  function triageText(s) { return [s.triage_label, s.triage_label2].filter(Boolean).join(" / "); }
+  function triagePillHtml(s) {
+    return s.triage_label ? `<span class="pill">${escapeHtml(triageText(s))}</span>` : "";
+  }
+
+  function renderList() {
+    const wrap = document.getElementById("listWrap");
+    if (sessions.length === 0) {
+      const hidden = allSessions.length - sessions.length;
+      wrap.innerHTML = `<div class="empty">沒有符合篩選條件的場次。${hidden ? `（有 ${hidden} 個被篩掉）` : ""}</div>`;
+      return;
+    }
+    const allChecked = sessions.every((s) => selectedIds.has(s.session_id));
+    const rows = sessions.map((s) => {
+      const active = s.session_id === currentSessionId ? " active" : "";
+      const sid = escapeHtml(s.session_id);
+      const cc = s.chief_complaint
+        ? `<div class="cc-text" title="${escapeHtml(s.chief_complaint)}">${escapeHtml(s.chief_complaint)}</div>`
+        : `<div class="cc-text cc-none">（沒輸入主訴）</div>`;
+      // 分科放主訴下面一行（以前自己一欄，清單一窄就一個字一行）
+      const dept = s.triage_label ? `<div class="sub" title="${escapeHtml(triageText(s))}">${escapeHtml(triageText(s))}</div>` : "";
+      const study = s.study_id ? `<div class="sub">研究編號 ${escapeHtml(s.study_id)}</div>` : "";
+      const serial = s.serial ? `<div class="sub">填單序號 ${escapeHtml(s.serial)}</div>` : "";
+      return `
+        <tr class="sess-row${active}" data-sid="${sid}">
+          <td class="check-col"><input type="checkbox" class="row-check" data-sid="${sid}" aria-label="勾選這個場次" ${selectedIds.has(s.session_id) ? "checked" : ""}></td>
+          <td class="nw" title="${escapeHtml(fmtTs(s.started_at))}">${escapeHtml(fmtShort(s.started_at))}</td>
+          <td class="cc-cell">${cc}${dept}${study}${serial}</td>
+          <td class="nw num col-wide">${s.answered_count ?? 0}</td>
+          <td class="nw num col-wide">${escapeHtml(fmtDuration(s.duration_ms))}</td>
+          <td class="status-cell">${statusPillHtml(s)}</td>
+        </tr>`;
+    }).join("");
+    wrap.innerHTML = `
+      <table>
+        <thead><tr>
+          <th class="check-col"><input type="checkbox" id="selectAll" title="全選／取消全選（清單上看得到的）" aria-label="全選" ${allChecked ? "checked" : ""}></th>
+          <th>開始</th><th>主訴／分科</th><th class="num col-wide">題數</th><th class="num col-wide">時長</th><th>狀態</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    wrap.querySelectorAll("tr.sess-row").forEach((tr) => {
+      tr.addEventListener("click", () => loadDetail(tr.getAttribute("data-sid"), { reveal: true }));
+    });
+    wrap.querySelectorAll("input.row-check").forEach((cb) => {
+      cb.addEventListener("click", (e) => e.stopPropagation());
+      cb.addEventListener("change", () => {
+        const sid = cb.getAttribute("data-sid");
+        if (cb.checked) selectedIds.add(sid); else selectedIds.delete(sid);
+        updateBulkUI();
+      });
+    });
+    const selectAll = document.getElementById("selectAll");
+    selectAll.addEventListener("change", () => {
+      sessions.forEach((s) => (selectAll.checked ? selectedIds.add(s.session_id) : selectedIds.delete(s.session_id)));
+      renderList();
+      updateBulkUI();
+    });
+  }
+
+  function markActiveRow() {
+    document.querySelectorAll("#listWrap tr.sess-row").forEach((tr) => {
+      const on = tr.getAttribute("data-sid") === currentSessionId;
+      tr.classList.toggle("active", on);
+      if (on) tr.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  // ── 右欄：逐格重播 ──
+  async function loadDetail(sessionId, { reveal = false } = {}) {
+    const sameSession = sessionId === currentSessionId;
+    currentSessionId = sessionId;
+    markActiveRow();
+    const wrap = document.getElementById("detailWrap");
+    if (!sameSession) {
+      stopScreenPlayer();   // 換場次：舊的重播先停（讀取失敗時 renderDetail 不會跑到，不能靠它停）
+      wrap.innerHTML = '<div class="loading">載入中…</div>';
+      expandedEventIdx = null;
+    }
+    try {
+      const [data, rec] = await Promise.all([
+        apiGet(`/admin/api/sessions/${encodeURIComponent(sessionId)}`),
+        // 病歷讀不到不擋時間軸，但要講清楚是「讀取失敗」，不能說成「沒有病歷」
+        apiGet(`/admin/api/sessions/${encodeURIComponent(sessionId)}/record`).catch((e) => ({ error: e.message })),
+      ]);
+      if (currentSessionId !== sessionId) return;   // 等的時候點了別的場次
+      currentSession = data.session || {};
+      currentEvents = data.events || [];
+      currentQn = questionNames(currentEvents);
+      currentHidden = hiddenInKeyMode(currentEvents);
+      currentRecord = rec.record || null;
+      recordError = rec.error || "";
+      const vs = currentRecord ? currentRecord.versions : [];
+      recordView = vs.length ? vs[vs.length - 1].version : 0;   // 預設看最新的（用版本號，不假設連號）
+      renderDetail();
+      // 窄螢幕是上下排：重播在清單下面很遠，不捲過去會以為點了沒反應（畫好再捲，才捲得到位）
+      if (reveal && NARROW.matches) document.getElementById("detailPane").scrollIntoView({ block: "start" });
+    } catch (e) {
+      if (currentSessionId !== sessionId) return;   // 舊場次晚到的錯誤不蓋掉新點的場次
+      currentEvents = [];
+      currentHidden = [];
+      wrap.innerHTML = `<div class="empty err">${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function hasRecordTab() { return !!(currentRecord || recordError); }
+  function activeTab() {
+    if (preferredTab === "record" && hasRecordTab()) return "record";
+    if (preferredTab === "screen" && currentEvents.length) return "screen";
+    return "timeline";
+  }
+
+  // ── 畫面重播：真的病人端畫面＋假游標照紀錄重演（程式在 replay-player.js，gateway 內嵌進本頁）──
+  let screenPlayer = null;
+  function stopScreenPlayer() {
+    if (screenPlayer) { screenPlayer.destroy(); screenPlayer = null; }
+  }
+  function renderScreenTab() {
+    screenPlayer = window.ReplayPlayer.mount(document.getElementById("detailBody"), {
+      events: currentEvents,
+      recordHtml: currentRecord ? currentRecord.html_ai : "",
+      frameUrl: "/admin/replay-frame?" + qs({}),
+      // 說明文字跟時間軸同一套（誰做的、事件名稱、一句話摘要）
+      describe: (ev) => ({ who: actorInfo(ev.actor).label, title: eventTypeName(ev.event_type),
+                           text: eventSummary(ev, eventPayload(ev), currentQn) }),
+    });
+  }
+
+  function renderDetail() {
+    stopScreenPlayer();   // 換場次、換分頁：舊的重播停掉（不然它還在背景點按鈕）
+    const s = currentSession || {};
+    const wrap = document.getElementById("detailWrap");
+    const nVer = currentRecord ? currentRecord.versions.length : 0;
+    const recLabel = recordError ? "病歷 ⚠ 讀取失敗"
+      : !currentRecord ? "病歷（沒有）"
+      : nVer ? `病歷 <span class="count">醫師改過 ${nVer} 版</span>` : "病歷";
+    const tab = activeTab();
+    wrap.innerHTML = `
+      <div class="detail-header">
+        <div class="cc">${escapeHtml(s.chief_complaint || "（沒輸入主訴）")}</div>
+        <div class="detail-meta">
+          ${triagePillHtml(s)}
+          ${statusPillHtml(s)}
+          ${s.study_id ? `<span class="pill">研究編號 ${escapeHtml(s.study_id)}</span>` : ""}
+          ${s.serial ? `<span class="pill">填單序號 ${escapeHtml(s.serial)}</span>` : ""}
+          <span class="pill grey">答 ${s.answered_count ?? 0} 題</span>
+        </div>
+        <div class="detail-sub">
+          <span>${escapeHtml(fmtTs(s.started_at))} 開始，花了 ${escapeHtml(fmtDuration(s.duration_ms))}</span>
+          <span class="sid" title="場次代號（點兩下可複製）">${escapeHtml(s.session_id || currentSessionId || "")}</span>
+        </div>
+      </div>
+      <div class="detail-tabs">
+        <button type="button" class="ghost narrow-only" id="backToListBtn">↑ 回清單</button>
+        <div class="seg" role="tablist">
+          <button type="button" role="tab" data-tab="timeline" class="${tab === "timeline" ? "on" : ""}">逐格重播 <span class="count">${currentEvents.length}</span></button>
+          <button type="button" role="tab" data-tab="screen" class="${tab === "screen" ? "on" : ""}" ${currentEvents.length ? "" : "disabled"} title="用真的病人端畫面，照紀錄重演病人怎麼操作">▶ 畫面重播</button>
+          <button type="button" role="tab" data-tab="record" class="${tab === "record" ? "on" : ""}" ${hasRecordTab() ? "" : "disabled"}>${recLabel}</button>
+        </div>
+      </div>
+      <div class="detail-body" id="detailBody"></div>`;
+    document.getElementById("backToListBtn").addEventListener("click", () => {
+      const row = document.querySelector("#listWrap tr.sess-row.active");
+      (row || document.getElementById("listWrap")).scrollIntoView({ block: "center" });
+    });
+    wrap.querySelectorAll(".detail-tabs [data-tab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        if (b.getAttribute("data-tab") === tab) return;
+        preferredTab = b.getAttribute("data-tab");
+        prefSet("tab", preferredTab);
+        renderDetail();
+      });
+    });
+    if (tab === "record") renderRecordPanel();
+    else if (tab === "screen") renderScreenTab();
+    else renderTimelineTab();
+  }
+
+  // ── 時間軸 ──
+  // 重點模式要不要藏這筆。前端的「作答」「送出文字」只有在後端也記到同一件事時才藏（是重複）；
+  // 後端沒記到（舊資料、後端出錯）就留著，不然時間軸會整個空掉。
+  function hiddenInKeyMode(events) {
+    // 只信伺服器記的（前端可以送同名事件，不能拿來把真的作答藏起來）
+    const server = events.filter((e) => e.source === "server");
+    const recordedQids = new Set(server.filter((e) => e.event_type === "answer_recorded").map((e) => e.question_id));
+    const hasTriageRequest = server.some((e) => e.event_type === "triage_request");
+    return events.map((ev) => {
+      if (ev.event_type === "answer_submit") return recordedQids.has(ev.question_id);
+      if (ev.event_type === "text_submit" || ev.event_type === "chip_click") return hasTriageRequest;
+      return DETAIL_ONLY_EVENTS.has(ev.event_type);
+    });
+  }
+
+  function renderTimelineTab() {
+    const body = document.getElementById("detailBody");
+    if (!currentEvents.length) {
+      body.innerHTML = '<div class="empty">此場次沒有任何事件紀錄。</div>';
+      return;
+    }
+    const hiddenN = timelineMode === "key" ? currentHidden.filter(Boolean).length : 0;
+    body.innerHTML = `
+      <div class="tl-tools">
+        <div class="seg" role="group" aria-label="顯示哪些事件">
+          <button type="button" data-mode="key" class="${timelineMode === "key" ? "on" : ""}">重點</button>
+          <button type="button" data-mode="all" class="${timelineMode === "all" ? "on" : ""}">全部事件</button>
+        </div>
+        <span class="muted">${hiddenN ? `藏了 ${hiddenN} 筆重複或技術細節（頁面載入、畫面切換、AI 請求全文…）` : "點任一筆看完整內容"}</span>
+      </div>
+      <div class="timeline"></div>`;
+    body.querySelectorAll("[data-mode]").forEach((b) => {
+      b.addEventListener("click", () => {
+        timelineMode = b.getAttribute("data-mode");
+        prefSet("mode", timelineMode);
+        renderTimelineTab();
+      });
+    });
+    renderTimeline();
+  }
+
+  function renderTimeline() {
+    const box = document.querySelector("#detailBody .timeline");
+    if (!box) return;
+    const qn = currentQn;
+    const hidden = timelineMode === "key" ? currentHidden : [];
+    if (hidden.length && hidden.every(Boolean)) {
+      box.innerHTML = '<div class="empty">這個場次只有技術細節（例如只開了頁面），切到「全部事件」看。</div>';
+      return;
+    }
+    // 相對時間軸：以第一筆事件的 server_ts 為 t0
+    const t0 = new Date(currentEvents[0].server_ts).getTime();
+    box.innerHTML = currentEvents.map((ev, idx) => {
+      if (hidden[idx] && idx !== expandedEventIdx) return "";
+      const p = eventPayload(ev);
+      const t = new Date(ev.server_ts).getTime();
+      const relText = isNaN(t0) || isNaN(t) ? ev.server_ts || "" : fmtRel((t - t0) / 1000);
+      const who = actorInfo(ev.actor);
+      const durHtml = (ev.duration_ms !== null && ev.duration_ms !== undefined)
+        ? `<span class="evt-dur">耗時 ${escapeHtml(fmtDuration(ev.duration_ms))}</span>` : "";
+      const summary = eventSummary(ev, p, qn);
+      const expanded = expandedEventIdx === idx;
+      const detail = expanded ? `
+        <div class="evt-detail">
+          <code>${escapeHtml(ev.event_type || "")}</code>${ev.question_id ? ` · 題目 <code>${escapeHtml(ev.question_id)}</code>` : ""}
+          · ${escapeHtml(fmtTs(ev.server_ts))}${ev.source ? ` · 來源 ${escapeHtml(ev.source)}` : ""}
+        </div>
+        <pre class="evt-payload">${escapeHtml(JSON.stringify(p, null, 2))}</pre>` : "";
+      return `
+        <div class="evt ${who.cls}${ERROR_EVENTS.has(ev.event_type) ? " is-error" : ""}" data-idx="${idx}" title="${expanded ? "點一下收起來" : "點一下看完整內容"}">
+          <div class="evt-top">
+            <span class="evt-time">${escapeHtml(relText)}</span>
+            <span class="evt-actor-badge">${who.label}</span>
+            <span class="evt-type">${escapeHtml(eventTypeName(ev.event_type))}</span>
+            ${durHtml}
+            <span class="evt-more">${expanded ? "▲" : "▼"}</span>
+          </div>
+          ${summary ? `<div class="evt-label">${escapeHtml(summary)}</div>` : ""}
+          ${detail}
+        </div>`;
+    }).join("");
+    box.querySelectorAll(".evt").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        if (e.target.closest(".evt-payload")) return;   // 在完整內容裡選字、捲動，不要收起來
+        const idx = Number(el.getAttribute("data-idx"));
+        expandedEventIdx = expandedEventIdx === idx ? null : idx;
+        renderTimeline();   // 只重畫時間軸
+      });
+    });
+  }
+
+  // ── 病歷：AI 原稿與醫師每一版的全文，可以切換（唯讀）──
+  function recordPanelHtml() {
+    if (recordError) return `<div class="record-panel rec-error">病歷讀取失敗：${escapeHtml(recordError)}</div>`;
+    if (!currentRecord) return '<div class="record-panel muted-note">這個場次沒有產生病歷。</div>';
+    const r = currentRecord;
+    const tabs = [{ v: 0, label: "AI 原稿" }].concat(r.versions.map((x) => ({
+      v: x.version,
+      label: `醫師第 ${x.version} 版${x.by_test_account ? "（測試帳號）" : ""}`,
+    })));
+    const tabsHtml = tabs.map((t) =>
+      `<button type="button" class="rec-tab${t.v === recordView ? " active" : ""}" data-v="${t.v}">${escapeHtml(t.label)}</button>`
+    ).join("");
+    const cur = currentVersion();
+    // 原稿：病人回上一題改答案再產生時內容會換，但這個時間不變，所以寫「首次產生」
+    const when = cur ? `存檔 ${escapeHtml(fmtTs(cur.created_at))}` : `首次產生 ${escapeHtml(fmtTs(r.created_at))}`;
+    const status = [
+      `填單序號 ${escapeHtml(r.serial || "（無）")}`,
+      r.status === "confirmed" ? "病人已確認" : "病人未確認",
+      r.voided_at ? `已作廢：${escapeHtml(r.void_reason || "")}` : "",
+    ].filter(Boolean).map((t) => `<span class="pill${t.startsWith("已作廢") ? " err" : ""}">${t}</span>`).join("");
+    return `
+      <div class="record-panel">
+        <div class="rec-head">${status}<span class="rec-when">${when}</span>
+          <button type="button" class="ghost" id="recZoomBtn">⤢ 放大看</button></div>
+        <div class="rec-tabs">${tabsHtml}</div>
+        ${cur ? changedAnswersHtml(cur) : ""}
+        <iframe class="rec-frame" sandbox="" title="病歷內容"></iframe>
+      </div>`;
+  }
+
+  function currentVersion() {   // 正在看的醫師版本；看 AI 原稿時是 null
+    return recordView === 0 ? null : currentRecord.versions.find((x) => x.version === recordView);
+  }
+  function currentRecordHtml() { const cur = currentVersion(); return cur ? cur.html : currentRecord.html_ai; }
+
+  // 醫師這一版改過的答案（伺服器算好的：跟病人原本的比）；這一版只改字就不列
+  function changedAnswersHtml(ver) {
+    if (!ver.changed.length) return "";
+    return `<div class="rec-changes"><div class="rec-changes-title">這一版跟病人原本不同的答案（病人原本 → 醫師改成）</div>` +
+      ver.changed.map((c) => `<div>${escapeHtml(currentQn[c.id] || c.id)}：${escapeHtml(c.patient || "（沒問）")} → ${escapeHtml(c.doctor || "（不問了）")}</div>`).join("") +
+      `</div>`;
+  }
+
+  function renderRecordPanel() {
+    const body = document.getElementById("detailBody");
+    if (!body) return;
+    body.innerHTML = recordPanelHtml();
+    if (!currentRecord) return;
+    // sandbox 不給 allow-scripts：病歷裡就算有程式碼也不會跑
+    body.querySelector(".rec-frame").srcdoc = currentRecordHtml();
+    body.querySelectorAll(".rec-tab").forEach((b) => {
+      b.addEventListener("click", () => {
+        recordView = Number(b.getAttribute("data-v"));
+        renderRecordPanel();   // 只重畫病歷區塊
+      });
+    });
+    document.getElementById("recZoomBtn").addEventListener("click", openRecordModal);
+  }
+
+  // ── 放大看病歷：右欄比病歷版面窄，原尺寸看才不會被切掉 ──
+  const recModal = document.getElementById("recModal");
+  function openRecordModal() {
+    const cur = currentVersion();
+    document.getElementById("recModalTitle").textContent =
+      `病歷 ${currentRecord.serial || ""}　${cur ? `醫師第 ${cur.version} 版` : "AI 原稿"}`;
+    document.getElementById("recModalFrame").srcdoc = currentRecordHtml();
+    recModal.hidden = false;
+    document.getElementById("recModalClose").focus();
+  }
+  function closeRecordModal() {
+    recModal.hidden = true;
+    document.getElementById("recModalFrame").srcdoc = "";
+  }
+  document.getElementById("recModalClose").addEventListener("click", closeRecordModal);
+  recModal.addEventListener("click", (e) => { if (e.target === recModal) closeRecordModal(); });
+
+  // 鍵盤：Esc 關放大；↑↓ 換場次（游標在輸入框裡時不搶）
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !recModal.hidden) { closeRecordModal(); return; }
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !recModal.hidden) return;
+    if (e.target.closest("input, textarea, select") || !sessions.length) return;
+    e.preventDefault();
+    const i = sessions.findIndex((s) => s.session_id === currentSessionId);
+    const next = i < 0 ? 0 : Math.max(0, Math.min(sessions.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+    if (sessions[next].session_id !== currentSessionId) loadDetail(sessions[next].session_id);
+  });
+
+  // ── 篩選 ──
+  function timeParams() {
+    const params = {};
+    const sinceV = document.getElementById("filterSince").value;
+    const untilV = document.getElementById("filterUntil").value;
+    if (sinceV) params.since = new Date(sinceV).toISOString();
+    if (untilV) params.until = new Date(untilV).toISOString();
+    return params;
+  }
+
+  function toLocalInputValue(d) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function setRange(range) {
+    document.querySelectorAll("#rangeSeg [data-range]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-range") === range));
+    document.getElementById("customRange").hidden = range !== "custom";
+    if (range === "custom") { document.getElementById("filterSince").focus(); return; }   // 等按「套用」
+    const now = new Date();
+    const since = range === "today" ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      : range === "7d" ? new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) : null;
+    document.getElementById("filterSince").value = since ? toLocalInputValue(since) : "";
+    document.getElementById("filterUntil").value = "";
+    loadSessions();
+  }
+
+  // 研究編號／填單序號、隱藏空場次只篩畫面（不用再問伺服器）；統計、全選、刪除都只看篩選後的列
+  function applyLocalFilters() {
+    const studyQ = document.getElementById("filterStudyId").value.trim().toUpperCase();
+    const hideEmpty = document.getElementById("hideEmpty").checked;
+    // 填單序號（1126-006）跟研究編號共用這格。只打 1～3 個數字（「006」「6」）＝每天的第幾位，
+    // 只比對「-」後面那段，不然「006」也會配到 10/06 那天的每一位（1006-0xx）
+    const seqOnly = /^\d{1,3}$/.test(studyQ) ? "-" + studyQ.padStart(3, "0") : null;
+    const serialHit = (serial) => (seqOnly ? serial.endsWith(seqOnly) : serial.includes(studyQ));
+    const byStudy = studyQ
+      ? allSessions.filter((s) => (s.study_id || "").includes(studyQ) || serialHit(s.serial || ""))
+      : allSessions;
+    const emptyN = byStudy.filter(isEmptySession).length;
+    document.getElementById("emptyCount").textContent = `（${emptyN}）`;
+    sessions = hideEmpty ? byStudy.filter((s) => !isEmptySession(s)) : byStudy;
+    // 修剪選取集合：只保留仍在清單上的，避免誤刪看不見的列
+    const visible = new Set(sessions.map((s) => s.session_id));
+    selectedIds = new Set([...selectedIds].filter((sid) => visible.has(sid)));
+    renderStats();
+    renderList();
+    updateBulkUI();
+  }
+
+  async function loadSessions() {
+    const listWrap = document.getElementById("listWrap");
+    if (!allSessions.length) listWrap.innerHTML = '<div class="loading">載入中…</div>';
+    try {
+      const onlyCompleted = document.getElementById("filterCompleted").checked;
+      allSessions = await apiGet("/admin/api/sessions", { limit: 1000, only_completed: onlyCompleted ? 1 : "", ...timeParams() });
+    } catch (e) {
+      allSessions = [];
+      sessions = [];
+      selectedIds.clear();
+      renderStats();
+      updateBulkUI();
+      listWrap.innerHTML = `<div class="empty err">${escapeHtml(e.message)}</div>`;
+      return;
+    }
+    applyLocalFilters();
+  }
+
+  document.querySelectorAll("#rangeSeg [data-range]").forEach((b) => {
+    b.addEventListener("click", () => setRange(b.getAttribute("data-range")));
+  });
+  document.getElementById("applyTimeBtn").addEventListener("click", loadSessions);
+  document.getElementById("filterCompleted").addEventListener("change", loadSessions);
+  document.getElementById("hideEmpty").addEventListener("change", applyLocalFilters);
+  let studyTimer = null;
+  document.getElementById("filterStudyId").addEventListener("input", () => {
+    clearTimeout(studyTimer);
+    studyTimer = setTimeout(applyLocalFilters, 200);
+  });
+  document.getElementById("refreshBtn").addEventListener("click", async () => {
+    await loadSessions();
+    if (currentSessionId) loadDetail(currentSessionId);   // 正在看的那位也一起更新
+  });
+
+  // ── 匯出：帶目前時間範圍，導覽到下載端點（Content-Disposition: attachment）──
+  document.getElementById("exportJsonBtn").addEventListener("click", () => {
+    window.open("/admin/api/sessions/export?" + qs({ format: "json", ...timeParams() }), "_blank");
+  });
+  document.getElementById("exportCsvBtn").addEventListener("click", () => {
+    window.open("/admin/api/sessions/export?" + qs({ format: "csv", ...timeParams() }), "_blank");
+  });
+
+  // ── 批次刪除：有勾選才出現 ──
+  const bulkBar = document.getElementById("bulkBar");
+  const confirmBar = document.getElementById("confirmBar");
+  const confirmText = document.getElementById("confirmText");
+
+  function updateBulkUI() {
+    const n = selectedIds.size;
+    bulkBar.hidden = n === 0;
+    document.getElementById("bulkText").textContent = `已勾選 ${n} 個場次`;
+    if (n === 0) confirmBar.hidden = true;
+    const selectAll = document.getElementById("selectAll");
+    if (selectAll) selectAll.checked = sessions.length > 0 && sessions.every((s) => selectedIds.has(s.session_id));
+  }
+
+  document.getElementById("deleteSelectedBtn").addEventListener("click", () => {
+    confirmText.textContent = `確定刪除 ${selectedIds.size} 個場次？刪了就救不回來`;
+    confirmBar.hidden = false;
+  });
+  document.getElementById("clearSelBtn").addEventListener("click", () => {
+    selectedIds.clear();
+    renderList();
+    updateBulkUI();
+  });
+  document.getElementById("cancelDeleteBtn").addEventListener("click", () => { confirmBar.hidden = true; });
+  document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const url = "/admin/api/sessions/delete" + (ADMIN_TOKEN ? `?token=${encodeURIComponent(ADMIN_TOKEN)}` : "");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_ids: ids }),
+      });
+      if (res.status === 403) throw new Error("存取被拒（403）：遠端存取請在網址加上 ?token=<FEEDBACK_ADMIN_TOKEN>。");
+      if (!res.ok) throw new Error("刪除失敗：HTTP " + res.status);
+    } catch (e) {
+      confirmText.textContent = e.message; // textContent 不解析 HTML，無 XSS 疑慮
+      return; // 確認條保留，顯示錯誤讓管理者重試
+    }
+    if (selectedIds.has(currentSessionId)) {   // 正在看的被刪了：右欄回到一開始的樣子
+      stopScreenPlayer();
+      currentSessionId = null;
+      currentEvents = [];
+      document.getElementById("detailWrap").innerHTML = DETAIL_EMPTY_HTML;
+    }
+    selectedIds.clear();
+    confirmBar.hidden = true;
+    updateBulkUI();
+    loadSessions();
+  });
+
+  loadSessions();
+</script>
+</body>
+</html>

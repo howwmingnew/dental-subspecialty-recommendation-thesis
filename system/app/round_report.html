@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>AI 語音問診初步病歷（草稿）· 資料視覺化版</title>
+<style>
+  @page { size: A4; margin: 13mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root{
+    --ink:#161d2b;
+    --ink-soft:#4a566c;
+    --ink-faint:#7c879b;
+    --line:#cdd6e4;
+    --line-soft:#e6ecf5;
+    --bg-soft:#f3f7fc;
+    --bg-card:#ffffff;
+    --brand:#0f5e86;
+    --brand-bright:#1689bf;
+    --brand-soft:#e6f2f8;
+    --accent:#0b4a6b;
+    --warn:#b3471a;
+    --warn-soft:#fdeee6;
+    --warn-line:#f0c4b0;
+    --ok:#2f6b3d;
+    --ok-soft:#e9f3ec;
+    --grey-soft:#eef1f6;
+    --urgent:#c1272d;
+    --urgent-ink:#8f1f1f;
+    --urgent-soft:#fdecec;
+    --urgent-line:#f0bcbc;
+  }
+  html,body{
+    font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;
+    color:var(--ink);
+    font-size:10.2px;
+    line-height:1.5;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+  .sheet{ width:184mm; margin:0 auto; }
+
+  /* ===== 抬頭 ===== */
+  header{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom:2.5px solid var(--brand); padding-bottom:6px; margin-bottom:9px;
+  }
+  .doc-type{ font-size:8.6px; letter-spacing:.16em; color:var(--brand); font-weight:700; }
+  .doc-title{ font-size:18px; font-weight:800; letter-spacing:.02em; }
+  .draft-tag{
+    display:inline-block; font-size:8.5px; font-weight:700;
+    background:var(--warn-soft); color:var(--warn);
+    border:1px solid var(--warn-line); border-radius:3px;
+    padding:1px 6px; margin-left:6px; vertical-align:middle;
+  }
+  .head-meta{ text-align:right; font-size:9px; color:var(--ink-soft); }
+  .head-meta b{ color:var(--ink); }
+
+  /* ===== 急症 urgency tag ===== */
+  .urg{
+    display:inline-flex; align-items:center; gap:4px;
+    font-size:11px; font-weight:800; letter-spacing:.06em;
+    border-radius:5px; padding:2px 9px; margin-left:8px; vertical-align:middle;
+  }
+  .urg svg{ width:12px; height:12px; }
+  .urg.urgent{ background:var(--urgent); color:#fff; border:1px solid #8f1f1f;
+    box-shadow:0 0 0 2px var(--urgent-soft); }
+  .urg.normal{ background:var(--ok-soft); color:var(--ok); border:1px solid #bfe0c8; }
+  .urg-banner{
+    display:flex; align-items:center; gap:8px;
+    font-size:9px; font-weight:600; color:var(--urgent-ink); line-height:1.45;
+    background:var(--urgent-soft); border:1px solid var(--urgent-line);
+    border-left:4px solid var(--urgent); border-radius:5px;
+    padding:5px 11px; margin-bottom:9px;
+  }
+  .urg-banner .lab{
+    flex:none; font-size:8.4px; font-weight:800; letter-spacing:.08em;
+    color:#fff; background:var(--urgent); border-radius:3px; padding:1px 7px;
+  }
+  .urg-banner b{ font-weight:800; color:var(--urgent-ink); }
+
+  /* ===== 病人基本資料：一行 ===== */
+  .pt-bar{
+    display:flex; align-items:center; gap:0;
+    background:var(--bg-soft); border:1px solid var(--line);
+    border-radius:6px; padding:6px 12px; margin-bottom:9px;
+  }
+  .pt-bar .pt-lab{ font-size:8.4px; letter-spacing:.14em; color:var(--brand); font-weight:700; margin-right:14px; }
+  .pt-item{ display:flex; align-items:baseline; gap:5px; padding:0 14px; border-left:1px solid var(--line); }
+  .pt-item:first-of-type{ border-left:none; padding-left:0; }
+  .pt-item .k{ font-size:8.2px; color:var(--ink-faint); }
+  .pt-item .v{ font-size:12px; font-weight:800; }
+  .pt-note{ margin-left:auto; font-size:7.6px; color:var(--ink-faint); font-style:italic; }
+
+  /* ===== 區段標題 ===== */
+  .sec-h{ display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+  .sec-h .bar{ width:4px; height:14px; border-radius:2px; background:var(--brand); }
+  .sec-h .tt{ font-size:11px; font-weight:800; letter-spacing:.03em; }
+  .sec-h .en{ font-size:8.2px; font-weight:600; color:var(--ink-faint); letter-spacing:.04em; }
+
+  /* ===== 兩大主視覺：信心圖 + 時間軸 ===== */
+  .hero{
+    display:grid; grid-template-columns:78mm 1fr; gap:9px; margin-bottom:9px;
+  }
+  .panel{
+    border:1px solid var(--line); border-radius:7px; background:var(--bg-card);
+    padding:9px 11px;
+  }
+
+  /* --- 分科排名（無數字） --- */
+  .conf-sub{ font-size:8px; color:var(--ink-faint); margin:-2px 0 9px; letter-spacing:.02em; }
+  /* 第一名：放大強調卡 */
+  .rank-card{
+    display:flex; align-items:center; gap:9px;
+    border:1.5px solid var(--brand); border-radius:7px;
+    background:linear-gradient(120deg, var(--brand-soft), #fff);
+    padding:9px 11px; margin-bottom:7px;
+  }
+  .rank-card .medal{
+    flex:none; width:30px; height:30px; border-radius:50%;
+    background:linear-gradient(135deg, var(--accent), var(--brand-bright));
+    color:#fff; font-size:13px; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .rank-card .rc-tx .rc-tag{
+    display:inline-block; font-size:7px; font-weight:800; letter-spacing:.1em;
+    color:#fff; background:var(--brand); border-radius:3px; padding:1px 6px; margin-bottom:2px;
+  }
+  .rank-card .rc-tx .rc-name{ font-size:13.5px; font-weight:800; line-height:1.15; }
+  .rank-card .rc-tx .rc-en{ font-size:8px; font-weight:600; color:var(--ink-faint); }
+  /* 第二名：次要小列 */
+  .rank-sub{
+    display:flex; align-items:center; gap:8px;
+    border:1px solid var(--line); border-radius:6px; background:var(--bg-card);
+    padding:5px 11px; margin-left:14px;
+  }
+  .rank-sub .medal2{
+    flex:none; width:19px; height:19px; border-radius:50%;
+    background:var(--ink-faint); color:#fff; font-size:9px; font-weight:800;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .rank-sub .rs-tag{
+    font-size:6.6px; font-weight:800; letter-spacing:.08em;
+    color:var(--ink-faint); border:1px solid var(--line); border-radius:3px; padding:0 5px;
+  }
+  .rank-sub .rs-name{ font-size:10px; font-weight:700; color:var(--ink-soft); }
+  .rank-sub .rs-en{ font-size:7.6px; font-weight:600; color:var(--ink-faint); margin-left:2px; }
+  .conf-foot{
+    margin-top:8px; padding-top:6px; border-top:1px dashed var(--line-soft);
+    font-size:7.8px; color:var(--ink-faint); line-height:1.5;
+  }
+
+  /* --- 水平病程時間軸 --- */
+  .tl-wrap{ padding-top:4px; }
+  .tl-track{ position:relative; display:flex; justify-content:space-between; margin:0 6px; }
+  /* 連接線 */
+  .tl-line{ position:absolute; left:18px; right:18px; top:11px; height:3px; background:var(--line); border-radius:2px; z-index:0; }
+  .tl-line .seg-done{ position:absolute; left:0; width:100%; top:0; height:100%;
+    background:linear-gradient(90deg,var(--brand-bright),var(--brand) 60%,var(--urgent)); border-radius:2px; }
+  .tl-node{ position:relative; z-index:1; width:31%; text-align:center; }
+  .tl-mark{
+    width:23px; height:23px; border-radius:50%; margin:0 auto;
+    background:#fff; border:3px solid var(--brand);
+    display:flex; align-items:center; justify-content:center;
+    font-size:9px; font-weight:800; color:var(--brand);
+  }
+  .tl-node.now .tl-mark{ border-color:var(--urgent); color:var(--urgent); }
+  .tl-when{ font-size:9px; font-weight:800; color:var(--brand); margin-top:5px; }
+  .tl-node.now .tl-when{ color:var(--urgent); }
+  .tl-badge{
+    display:inline-block; font-size:7px; font-weight:700; letter-spacing:.04em;
+    background:var(--urgent); color:#fff; border-radius:8px; padding:0px 6px; margin-top:3px;
+  }
+  .tl-card{
+    margin-top:6px; border:1px solid var(--line-soft); border-radius:5px;
+    background:var(--bg-soft); padding:6px 7px; min-height:50px;
+    font-size:8.8px; line-height:1.45; text-align:left; color:var(--ink);
+  }
+  .tl-node.now .tl-card{ border-color:var(--urgent-line); background:var(--urgent-soft); }
+  .tl-card .ev{ font-weight:700; }
+
+  /* ===== 下半：主訴 / HPI / PMH / 問診 ===== */
+  .lower{ display:grid; grid-template-columns:1fr 76mm; gap:9px; }
+
+  .card{ border:1px solid var(--line); border-radius:7px; background:var(--bg-card); margin-bottom:9px; overflow:hidden; }
+  .card:last-child{ margin-bottom:0; }
+  .card-h{
+    display:flex; align-items:center; gap:5px;
+    background:var(--bg-soft); border-bottom:1px solid var(--line-soft);
+    padding:4px 9px; font-size:10px; font-weight:800; letter-spacing:.03em;
+  }
+  .card-h .en{ font-weight:600; font-size:8px; color:var(--ink-faint); }
+  .card-h .dot{ width:7px; height:7px; border-radius:2px; background:var(--brand); flex:none; }
+  .card-b{ padding:8px 10px; }
+
+  /* 主訴 */
+  .cc-quote{
+    font-size:13px; font-weight:700; line-height:1.6;
+    border-left:4px solid var(--brand); padding-left:10px; color:var(--ink);
+  }
+  .cc-quote::before{ content:"「"; color:var(--brand); }
+  .cc-quote::after{ content:"」"; color:var(--brand); }
+
+  /* HPI */
+  .hpi-text{ font-size:10.2px; line-height:1.7; text-align:justify; }
+  .hpi-text .mark{ background:#fff3d6; padding:0 1px; font-weight:700; border-radius:2px; }
+
+  /* PMH chips */
+  .pmh-row{ display:flex; justify-content:space-between; align-items:center; padding:3.5px 0; border-bottom:1px dashed var(--line-soft); gap:8px; }
+  .pmh-row:last-child{ border-bottom:none; }
+  .pmh-k{ font-size:8.8px; color:var(--ink-soft); flex:none; }
+  .pmh-v{ text-align:right; }
+  .pill{ display:inline-block; padding:1px 7px; border-radius:10px; font-size:8.8px; font-weight:700; }
+  .pill.alert{ background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); }
+  .pill.none{ background:var(--ok-soft); color:var(--ok); border:1px solid #bfe0c8; }
+  .pill.med{ background:var(--brand-soft); color:var(--brand); border:1px solid #bcdcea; }
+  .pmh-v .sub{ display:block; font-size:7.6px; color:var(--ink-faint); margin-top:1px; }
+
+  /* 問診逐字摘要 chips */
+  .qmatrix{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .qcell{ border:1px solid var(--line-soft); border-radius:5px; background:#fff; padding:5px 7px 6px; display:flex; gap:6px; }
+  .qcell .ic{
+    flex:none; width:17px; height:17px; border-radius:5px; background:var(--brand-soft);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .qcell .ic svg{ width:11px; height:11px; }
+  .qcell .qtx .qk{ font-size:7.6px; color:var(--brand); font-weight:700; letter-spacing:.04em; }
+  .qcell .qtx .qv{ font-size:9.4px; font-weight:600; line-height:1.35; margin-top:1px; }
+
+  footer{
+    margin-top:9px; border-top:1px solid var(--line); padding-top:5px;
+    display:flex; justify-content:space-between; font-size:7.8px; color:var(--ink-faint);
+  }
+  footer .disc{ max-width:135mm; }
+  footer .src{ text-align:right; }
+
+  /* ===== 第 2 頁：逐字稿 ===== */
+  .page2{ page-break-before:always; }
+  .p2-head{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom:2.5px solid var(--brand); padding-bottom:6px; margin-bottom:10px;
+  }
+  .p2-head .p2-title{ font-size:15px; font-weight:800; letter-spacing:.02em; }
+  .p2-head .p2-title .en{ font-size:9px; font-weight:600; color:var(--ink-faint); margin-left:6px; letter-spacing:.04em; }
+  .p2-head .p2-meta{ text-align:right; font-size:8.6px; color:var(--ink-soft); }
+  .p2-head .p2-meta b{ color:var(--ink); }
+
+  .ts-sec{ margin-bottom:9px; break-inside:avoid; }
+  .ts-sec-h{
+    display:inline-flex; align-items:center; gap:6px; margin-bottom:6px;
+    background:var(--brand-soft); border-left:4px solid var(--brand); border-radius:0 4px 4px 0;
+    padding:3px 11px 3px 9px;
+  }
+  .ts-sec-h .tt{ font-size:10.5px; font-weight:800; letter-spacing:.03em; }
+  .ts-sec-h .en{ font-size:7.6px; font-weight:600; color:var(--ink-faint); }
+
+  .qa{ display:flex; flex-direction:column; gap:5px; padding-left:4px; }
+  .qa-item{ break-inside:avoid; }
+  .bubble{ display:flex; gap:7px; align-items:flex-start; margin-bottom:3px; }
+  .bubble .who{
+    flex:none; width:34px; font-size:7.4px; font-weight:800; letter-spacing:.04em;
+    border-radius:3px; text-align:center; padding:2px 0; margin-top:1px;
+  }
+  .bubble.sys .who{ background:var(--brand); color:#fff; }
+  .bubble.pt .who{ background:var(--ok-soft); color:var(--ok); border:1px solid #bfe0c8; }
+  .bubble .txt{ font-size:9.6px; line-height:1.5; flex:1; }
+  .bubble.sys .txt{ color:var(--ink-soft); }
+  .bubble.pt .txt{
+    color:var(--ink); font-weight:600;
+    background:var(--bg-soft); border:1px solid var(--line-soft); border-radius:5px;
+    padding:4px 8px;
+  }
+  .qa-item + .qa-item{ border-top:1px dashed var(--line-soft); padding-top:5px; }
+
+  /* ===== R2 追加 ===== */
+  /* 三態 pill: unknown (灰底灰字) */
+  .pill.unknown{ background:#eef1f6; color:#7c879b; border:1px solid #cdd6e4; }
+
+  /* HPI AI失敗 degrade banner（橘色） */
+  .hpi-degrade-banner{
+    display:flex; align-items:center; gap:8px;
+    font-size:9px; font-weight:700; color:#7d4007;
+    background:#fff4e5; border:1px solid #f5c07a;
+    border-left:4px solid #f59e0b; border-radius:5px;
+    padding:5px 11px; margin-bottom:8px;
+  }
+
+  /* 全頁草稿浮水印（螢幕+列印） */
+  .draft-watermark{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+  }
+  .draft-watermark-text{
+    font-size:120px; font-weight:900; color:#000; opacity:.07;
+    transform:rotate(-30deg); letter-spacing:.12em; white-space:nowrap;
+    user-select:none; -webkit-user-select:none;
+  }
+  @media print{
+    .draft-watermark{ display:flex !important; position:fixed !important; }
+    .draft-watermark-text{ opacity:.07 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+
+  /* 病人白話卡 */
+  .pt-summary-card{
+    background:var(--brand-soft); border:2px solid var(--brand);
+    border-radius:8px; padding:10px 14px; margin-bottom:9px;
+  }
+  .pt-summary-card .psc-title{
+    font-size:11px; font-weight:800; color:var(--brand);
+    letter-spacing:.08em; margin-bottom:5px;
+  }
+  .pt-summary-card .psc-body{
+    font-size:14px; font-weight:700; color:var(--ink); line-height:1.6;
+  }
+  .psc-urgent-tag{
+    display:block; margin-top:3px;
+    font-size:13px; font-weight:800; color:var(--urgent);
+  }
+
+  /* R2 override: conf-foot 字級升至 9px */
+  .conf-foot{ font-size:9px; }
+</style>
+</head>
+<body>
+<!-- 全頁草稿浮水印（螢幕+列印） -->
+<div class="draft-watermark" aria-hidden="true"><span class="draft-watermark-text">草稿 DRAFT</span></div>
+
+<div class="sheet">
+
+  <!-- 病人白話卡（給病人看的說明，由 patient_summary 驅動） -->
+  
+  <div class="pt-summary-card">
+    <div class="psc-title">給您的說明</div>
+    <div class="psc-body">
+      您的狀況：就這邊腫腫的，牙齒那裡，有點害怕；建議掛號：口腔顎面外科。
+      <span class="psc-urgent-tag">⚠ 可能急症，請告知櫃檯優先安排</span>
+    </div>
+  </div>
+  
+
+  <!-- 抬頭 -->
+  <header>
+    <div>
+      <div class="doc-type">DENTAL AI VOICE TRIAGE · 牙科 AI 語音問診</div>
+      <div class="doc-title">初步病歷<span class="draft-tag">草稿 DRAFT</span>
+        <span class="urg urgent">⚠ 急症 URGENT</span>
+        
+      </div>
+    </div>
+    <div class="head-meta">
+      文件類型 <b>AI 語音問診初步病歷（草稿）</b><br>
+      就診日期 <b>2026-06-30</b>　資料來源 <b>語音掛號分診系統自動問診</b>
+    </div>
+  </header>
+
+  <!-- 急症理由 banner -->
+  
+  <div class="urg-banner">
+    <span class="lab">急症理由</span>
+    <span><b>臉部腫脹合併發燒或張口受限，疑似齒源性間隙感染／蜂窩性組織炎。</b></span>
+  </div>
+  
+
+  <!-- 病人基本資料：一行（示意佔位） -->
+  <div class="pt-bar">
+    <span class="pt-lab">PATIENT</span>
+    <span class="pt-item"><span class="k">姓名</span><span class="v">陳＊＊</span></span>
+    <span class="pt-item"><span class="k">病歷號</span><span class="v">00234567</span></span>
+    <span class="pt-item"><span class="k">性別 / 年齡</span><span class="v">男 / 27 歲</span></span>
+    <span class="pt-note">示意佔位，待櫃檯填入</span>
+  </div>
+
+  <!-- 兩大主視覺 -->
+  <div class="hero">
+
+    <!-- 分科 Top-2 排名（無數字） -->
+    <div class="panel">
+      <div class="sec-h">
+        <span class="bar"></span><span class="tt">分科判定排名</span>
+        <span class="en">FINE-TUNED TOP-2</span>
+      </div>
+      <div class="conf-sub">依模型判定優先順序排列</div>
+
+      <div class="rank-card">
+        <span class="medal">1</span>
+        <span class="rc-tx">
+          <span class="rc-tag">AI 初步排序（供醫師確認）</span>
+          <div class="rc-name">口腔顎面外科</div>
+        </span>
+      </div>
+
+      
+      <div class="rank-sub">
+        <span class="medal2">2</span>
+        <span class="rs-tag">次要參考</span>
+        <span><span class="rs-name">牙髓病科</span></span>
+      </div>
+      
+
+      <div class="conf-foot">排名僅供醫師參考。</div>
+    </div>
+
+    <!-- 水平病程時間軸 -->
+    <div class="panel">
+      <div class="sec-h">
+        <span class="bar"></span><span class="tt">病程時間軸</span>
+        <span class="en">CLINICAL TIMELINE</span>
+      </div>
+      <div class="tl-wrap">
+        
+        <div class="tl-track">
+          <div class="tl-line"><div class="seg-done"></div></div>
+          
+          <div class="tl-node now">
+            <div class="tl-mark">1</div>
+            <div class="tl-when">本次</div>
+            <div class="tl-badge">本次就診</div>
+            <div class="tl-card"><span class="ev">來院就診</span><br>本次至醫院求診</div>
+          </div>
+          
+        </div>
+        
+      </div>
+    </div>
+  </div>
+
+  <!-- 下半 -->
+  <div class="lower">
+
+    <!-- 左：主訴 + HPI + 問診 -->
+    <div class="col-main">
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>主訴 <span class="en">CHIEF COMPLAINT</span></div>
+        <div class="card-b">
+          <div class="cc-quote">就這邊腫腫的，牙齒那裡，有點害怕</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>現病史 <span class="en">PRESENT ILLNESS · PI</span></div>
+        <div class="card-b">
+          
+          <p class="hpi-text">病人自述於三四天前，右下顎臼齒後方出現腫脹感，並伴隨輕微不適，表示臉部亦有些許腫脹，但並無發燒或全身不適，嘴巴開合功能正常。病人表示未曾接受過相關治療。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>問診逐字摘要 <span class="en">KEY FINDINGS</span></div>
+        <div class="card-b">
+          <div class="qmatrix">
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">部位</div><div class="qv">就右邊啦，牙齒後面那裡，腫腫的</div></span>
+            </div>
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">開始腫</div><div class="qv">大概三四天前開始的</div></span>
+            </div>
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">臉部腫脹</div><div class="qv">好像有一點點</div></span>
+            </div>
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">發燒全身</div><div class="qv">沒有發燒，就是人不太舒服</div></span>
+            </div>
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">張口</div><div class="qv">還好，可以開</div></span>
+            </div>
+            
+            <div class="qcell"><span class="ic"></span>
+              <span class="qtx"><div class="qk">先前治療</div><div class="qv">沒有去看過</div></span>
+            </div>
+            
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 右：PMH -->
+    <div class="col-side">
+      <div class="card">
+        <div class="card-h"><span class="dot"></span>身體病史 <span class="en">PAST MEDICAL HISTORY · PMH</span></div>
+        <div class="card-b">
+          
+          <div class="pmh-row"><span class="pmh-k">系統性疾病</span>
+            <span class="pmh-v"><span class="pill alert">有，高血壓</span></span>
+          </div>
+          
+          <div class="pmh-row"><span class="pmh-k">常規用藥</span>
+            <span class="pmh-v"><span class="pill med">有，吃一顆降血壓的藥，名字不記得了</span></span>
+          </div>
+          
+          <div class="pmh-row"><span class="pmh-k">抗凝血藥</span>
+            <span class="pmh-v"><span class="pill unknown">待確認</span></span>
+          </div>
+          
+          <div class="pmh-row"><span class="pmh-k">懷孕哺乳</span>
+            <span class="pmh-v"><span class="pill none">無</span></span>
+          </div>
+          
+          <div class="pmh-row"><span class="pmh-k">骨質疏鬆 / 骨針 / 骨鬆藥</span>
+            <span class="pmh-v"><span class="pill none">無</span></span>
+          </div>
+          
+          <div class="pmh-row"><span class="pmh-k">藥物過敏</span>
+            <span class="pmh-v"><span class="pill none">無</span></span>
+          </div>
+          
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="disc">本初步病歷由 AI 語音問診自動生成之草稿，內容須經醫師確認後始具參考效力。</div>
+    <div class="src">資料來源：語音掛號分診系統自動問診<br>就診日期 2026-06-30</div>
+  </footer>
+
+</div>
+
+<!-- ===== 第 2 頁：問診語音逐字稿 ===== -->
+<div class="sheet page2">
+
+  <div class="p2-head">
+    <div class="p2-title">問診語音逐字稿<span class="en">FULL INTERVIEW TRANSCRIPT</span></div>
+    <div class="p2-meta">
+      陳＊＊ ｜ 病歷號 <b>00234567</b> ｜ 男 / 27 歲<br>
+      <span style="font-size:7.6px;color:var(--ink-faint);font-style:italic;">示意佔位，待櫃檯填入</span><br>
+      就診日期 <b>2026-06-30</b>　資料來源 <b>語音掛號分診系統自動問診</b>
+    </div>
+  </div>
+
+  
+  <div class="ts-sec"><div class="ts-sec-h"><span class="tt">分科／主訴</span></div>
+    <div class="qa">
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">您好，請描述您今天的狀況。</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">就這邊腫腫的，牙齒那裡，有點害怕</span></div>
+    </div></div>
+  
+  <div class="ts-sec"><div class="ts-sec-h"><span class="tt">身體病史 PMH</span></div>
+    <div class="qa">
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">有沒有全身性的系統性疾病？例如高血壓、心臟病、糖尿病、肝腎疾病等？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">有，高血壓</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">平常有沒有固定在吃什麼藥？是什麼藥？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">有，吃一顆降血壓的藥，名字不記得了</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">有沒有在吃會讓血不容易凝固的藥？例如阿斯匹靈、可邁丁、保栓通等？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">不知道，那個藥我不曉得是什麼</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">請問您目前是否懷孕或哺乳中？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">沒有</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">是否有骨質疏鬆症？是否有打骨針或吃骨鬆藥？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">有骨質疏鬆，但沒有打什麼針</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">吃藥會不會過敏？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">沒有</span></div>
+    </div></div>
+  
+  <div class="ts-sec"><div class="ts-sec-h"><span class="tt">現病史 PI</span></div>
+    <div class="qa">
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">哪個部位覺得腫？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">就右邊啦，牙齒後面那裡，腫腫的</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">什麼時候開始腫起來的？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">大概三四天前開始的</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">請問臉部看起來也有腫脹嗎？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">好像有一點點</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">有沒有發燒或全身不舒服的感覺？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">沒有發燒，就是人不太舒服</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">嘴巴會不會打不開？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">還好，可以開</span></div>
+    
+      <div class="bubble sys"><span class="who">系統</span>
+        <span class="txt">之前有做過什麼治療嗎？多久之前呢？</span></div>
+    
+      <div class="bubble pt"><span class="who">病人</span>
+        <span class="txt">沒有去看過</span></div>
+    </div></div>
+  
+
+  <footer>
+    <div class="disc">本初步病歷由 AI 語音問診自動生成之草稿，內容須經醫師確認後始具參考效力。</div>
+    <div class="src">第 2 頁 / 共 2 頁　·　問診語音逐字稿</div>
+  </footer>
+
+</div>
+</body>
+</html>

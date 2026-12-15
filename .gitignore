@@ -1,0 +1,27 @@
+# internal notes (not for publication)
+RELEASE_NOTES_internal.md
+
+# data, weights and runtime state are never committed
+/data/
+/reports/
+/adapters/
+*.safetensors
+*.bin
+*.pt
+*.db
+*.db-*
+system/app/data/
+.env
+/secrets/
+/logs/
+
+# python / tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+venv*/
+.venv/
+
+# analysis outputs
+/figures/
+analysis/**/*_out*.txt

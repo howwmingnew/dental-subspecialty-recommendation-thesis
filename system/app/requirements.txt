@@ -1,0 +1,52 @@
+# py3.12 服務端依賴（gateway + asr_taide）——本機開發、跑測試、雲端部署共用這一份。
+# 原本只存在於 deploy/requirements-deploy.txt；README 與 deploy_notes 一直指向
+# app/requirements.txt，2026-09-09 合併成這一份（deploy/Dockerfile 已改指這裡）。
+#
+# 版本來源（2026-09-09 重新校準）：以本機 venv_demo **實際安裝且跑得起來**的版本為準
+#   —— start.ps1 用的就是它，app/tests/ 的測試也全部在它上面通過。
+#   校準前本檔寫 torch==2.6.0，但 PyTorch 的 cu128 wheel index 最早只到 2.7.0，
+#   與本檔自己的安裝指令（--extra-index-url .../cu128）互相矛盾，等於從沒被裝起來過。
+#   torch==2.11.0+cu128 / accelerate==1.14.0 / pillow==12.2.0 同時也是
+#   docs/deployment-spec.md:51 記的雲端 pod 實測值，兩個獨立來源一致。
+#
+# 安裝（torch 需 cu128 index）：
+#   pip install -r app/requirements.txt --extra-index-url https://download.pytorch.org/whl/cu128
+#
+# 不列 torchaudio：程式沒用到（以前只有 BreezyVoice TTS 用；2026-11-29 語音回覆改播預錄音檔、TTS 已拿掉）。
+
+# ── Web / 服務層（gateway 不吃 GPU）──
+fastapi==0.138.2
+uvicorn[standard]==0.49.0
+python-multipart==0.0.32
+httpx==0.28.1
+jinja2==3.1.6
+pydantic==2.13.4
+pyyaml==6.0.3
+
+# ── 推理層（asr_taide：TAIDE-12B 4-bit 分診 + PI 生成）──
+# ⚠ 下面三個版本是「Blackwell(sm_120) 上 4-bit 才會真正壓縮」的組合，切勿升最新。
+#   升到 transformers 5.x + bitsandbytes 0.49.x 會**靜默失效**：不報錯，但吃 24GB
+#   而非 ~6GB。（上游 repo 的另一個 venv 就裝了那組破版，可當反例對照。）
+transformers==4.55.4
+bitsandbytes==0.47.0
+peft==0.18.1
+accelerate==1.14.0
+# Gemma-3 的 AutoProcessor 需要 PIL，否則啟動報 AutoImageProcessor requires PIL
+pillow==12.2.0
+
+# ── torch（cu128 輪子，自帶 CUDA runtime）──
+torch==2.11.0+cu128
+
+# ── 音訊 / 數值 ──
+numpy==2.5.0
+soundfile==0.14.0
+# 語音版要用：送進語音模型前先問「有沒有人聲」（voice_activity，只用它內建的 Silero VAD，
+#   不用它的辨識；辨識仍是兩個 Breeze）。
+faster-whisper==1.2.1
+
+# sentencepiece：原本列在本檔，但 venv_demo 未安裝也能正常運作（transformers 會帶
+#   需要的 tokenizer 實作）。若某台機器啟動時報缺 sentencepiece，再自行補裝。
+
+# 測試：本清單裝完即可從 repo 根執行 pytest app/tests/
+#（web 依賴 fastapi/jinja2/pyyaml/httpx 上面都有，不需要另一個環境）
+pytest==9.1.1

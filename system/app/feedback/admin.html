@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>使用者回饋管理</title>
+<style>
+  :root {
+    --bg: #f4f8f8;
+    --surface: #ffffff;
+    --ink: #1f2d2b;
+    --ink-soft: #5a6b69;
+    --line: #dfe8e7;
+    --teal: #2b8a86;
+    --teal-deep: #226e6b;
+    --teal-soft: #e6f2f1;
+    --warn-bg: #fff4e5;
+    --warn-ink: #8a5a12;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC",
+      "Microsoft JhengHei", "Noto Sans TC", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .subtitle { margin: 0 0 20px; color: var(--ink-soft); font-size: 14px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 18px;
+  }
+
+  /* ---- 統計區 ---- */
+  .stats-grid { display: flex; flex-wrap: wrap; gap: 24px; }
+  .stats-col h2 {
+    font-size: 13px; color: var(--ink-soft); margin: 0 0 8px;
+    font-weight: 600; letter-spacing: .02em;
+  }
+  .stat-row {
+    display: flex; justify-content: space-between; gap: 12px;
+    font-size: 14px; padding: 3px 0; min-width: 180px;
+  }
+  .stat-row .n { font-weight: 700; color: var(--teal-deep); }
+  #totalCount { font-weight: 700; color: var(--teal-deep); }
+
+  /* ---- 篩選列 ---- */
+  .filters {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .filters label { font-size: 13px; color: var(--ink-soft); }
+  select, button, input[type="datetime-local"] {
+    font: inherit; padding: 6px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+  }
+  input[type="datetime-local"] { font-size: 13px; }
+  button {
+    background: var(--teal); color: #fff; border-color: var(--teal-deep);
+    cursor: pointer;
+  }
+  button:hover { background: var(--teal-deep); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  /* 次要（快捷）按鈕 */
+  button.ghost {
+    background: var(--bg); color: var(--teal-deep); border-color: var(--line);
+  }
+  button.ghost:hover { background: var(--teal-soft); }
+  /* 危險操作按鈕 */
+  button.danger { background: #c23636; border-color: #9a2c2c; }
+  button.danger:hover:not(:disabled) { background: #9a2c2c; }
+
+  /* ---- 批次操作列與頁內刪除確認條 ---- */
+  .bulk-bar {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .confirm-bar {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    background: #fdecec; border: 1px solid #f3c4c4; color: #9a2c2c;
+    border-radius: 8px; padding: 8px 14px; font-size: 14px; font-weight: 600;
+  }
+  .confirm-bar[hidden] { display: none; }
+
+  /* ---- 表格 ---- */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td {
+    text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+  tr.row:hover { background: var(--teal-soft); cursor: pointer; }
+  .check-col { width: 34px; }
+  .check-col input { cursor: pointer; }
+  .msg-cell { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rating-pill {
+    display: inline-block; min-width: 20px; text-align: center;
+    background: var(--teal-soft); color: var(--teal-deep);
+    border-radius: 999px; padding: 1px 8px; font-weight: 700;
+  }
+  .rating-pill.none { background: var(--warn-bg); color: var(--warn-ink); }
+  .stage-pill {
+    display: inline-block; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 999px; padding: 1px 8px; font-size: 12px;
+  }
+  /* 原始 stage 代碼小字（跟在中文頁面名稱後，供除錯對照） */
+  .stage-code {
+    color: var(--ink-soft); font-size: 11px;
+    font-family: Consolas, Menlo, monospace;
+  }
+
+  /* ---- 展開的 context 詳情 ---- */
+  tr.detail-row td {
+    background: #fbfdfd; padding: 12px 16px;
+  }
+  .detail-block h3 {
+    font-size: 12px; color: var(--ink-soft); margin: 0 0 6px; font-weight: 600;
+  }
+  pre {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word;
+    max-height: 260px; overflow: auto; margin: 0;
+  }
+  .empty, .loading { color: var(--ink-soft); padding: 20px 4px; }
+
+  /* ---- 展開細節頂部的「頁面」辨識區塊 ---- */
+  .page-block {
+    background: var(--teal-soft); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;
+  }
+  .page-name {
+    font-size: 17px; font-weight: 700; color: var(--teal-deep);
+    margin-bottom: 2px;
+  }
+  .page-meta { font-size: 13px; color: var(--ink); }
+  .page-block h3 {
+    font-size: 12px; color: var(--ink-soft); margin: 10px 0 6px; font-weight: 600;
+  }
+  /* 病人當時看到的畫面內容：顯眼、可捲動、保留換行 */
+  .screen-snapshot { background: var(--surface); max-height: 320px; font-size: 12.5px; }
+  .trail { font-size: 13.5px; line-height: 2; }
+  /* 當下頁面截圖縮圖：點擊開頁內 lightbox 放大 */
+  .shot-thumb {
+    display: block; max-height: 280px; max-width: 100%;
+    border: 1px solid var(--line); border-radius: 8px;
+    cursor: zoom-in; background: var(--surface); margin: 4px 0;
+  }
+  .shot-none { color: var(--ink-soft); font-size: 12.5px; }
+
+  /* ---- 截圖放大 lightbox（單例，全頁共用）---- */
+  #shotLightbox {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0, 0, 0, .78);
+    display: flex; align-items: center; justify-content: center;
+    cursor: zoom-out;
+  }
+  #shotLightbox[hidden] { display: none; }
+  #lightboxImg {
+    max-width: 92vw; max-height: 92vh; object-fit: contain;
+    border-radius: 6px; cursor: zoom-out;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, .55);
+  }
+  #lightboxClose {
+    position: absolute; top: 16px; right: 16px;
+    width: 48px; height: 48px; padding: 0;  /* 觸控目標 ≥44px */
+    border: none; border-radius: 999px;
+    background: rgba(255, 255, 255, .16); color: #fff;
+    font-size: 22px; line-height: 1; cursor: pointer;
+  }
+  #lightboxClose:hover, #lightboxClose:focus { background: rgba(255, 255, 255, .32); }
+  #lightboxOpenRaw {
+    position: absolute; right: 20px; bottom: 16px;
+    color: #cfe6e4; font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>使用者回饋管理</h1>
+  <p class="subtitle">牙科智慧問診分診系統 — 回饋原始紀錄檢視（唯讀，僅供內部分析使用）</p>
+
+  <div class="card">
+    <div class="stats-grid">
+      <div class="stats-col">
+        <h2>總筆數</h2>
+        <div class="stat-row"><span>目前資料庫共</span><span id="totalCount">–</span></div>
+      </div>
+      <div class="stats-col">
+        <h2>各畫面階段筆數</h2>
+        <div id="stageStats"><div class="loading">載入中…</div></div>
+      </div>
+      <div class="stats-col">
+        <h2>評分分布（1–5，null 表未評分）</h2>
+        <div id="ratingStats"><div class="loading">載入中…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="filters">
+      <label>畫面階段
+        <select id="filterStage"><option value="">全部</option></select>
+      </label>
+      <label>評分
+        <select id="filterRating">
+          <option value="">全部</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+          <option value="none">未評分</option>
+        </select>
+      </label>
+      <label>起
+        <input type="datetime-local" id="filterSince">
+      </label>
+      <label>迄
+        <input type="datetime-local" id="filterUntil">
+      </label>
+      <button id="applyTimeBtn" class="ghost">套用時間</button>
+      <button id="quickTodayBtn" class="ghost">今天</button>
+      <button id="quick7dBtn" class="ghost">近 7 天</button>
+      <button id="quickAllBtn" class="ghost">全部</button>
+      <button id="refreshBtn">重新整理</button>
+    </div>
+    <div class="bulk-bar">
+      <button id="deleteSelectedBtn" class="danger" disabled>刪除所選（0）</button>
+      <div id="confirmBar" class="confirm-bar" hidden>
+        <span id="confirmText">確定刪除？此操作無法復原</span>
+        <button id="confirmDeleteBtn" class="danger">確定刪除</button>
+        <button id="cancelDeleteBtn" class="ghost">取消</button>
+      </div>
+    </div>
+    <div id="tableWrap"><div class="loading">載入中…</div></div>
+  </div>
+</div>
+
+<!-- 截圖放大 lightbox：單例，所有縮圖共用；src 於開啟時設定、關閉時清空 -->
+<div id="shotLightbox" role="dialog" aria-modal="true" aria-label="頁面截圖放大檢視" hidden>
+  <button id="lightboxClose" type="button" aria-label="關閉放大檢視">✕</button>
+  <img id="lightboxImg" alt="當下頁面截圖（放大）">
+  <a id="lightboxOpenRaw" target="_blank" rel="noopener">在新分頁開啟原圖</a>
+</div>
+
+<script>
+  const KNOWN_STAGES = ["home", "triage_result", "intake", "intake_review", "report", "done", "error", "unknown"];
+  // 中文頁面名稱對照（全頁一致使用；名稱後帶小字原代碼供除錯）
+  const STAGE_NAMES = {
+    home: "首頁（描述狀況）",
+    triage_result: "分科結果頁（建議科別）",
+    intake: "問診頁（回答問題）",
+    intake_review: "確認回答頁",
+    report: "病歷報告頁",
+    done: "完成頁",
+    error: "錯誤頁",
+    unknown: "未知頁面",
+  };
+  function stageName(code) {
+    return STAGE_NAMES[code] || "未知頁面";
+  }
+  // 中文名 + 小字原代碼（回傳已 escape 的 HTML 片段；code 為使用者可控輸入需 escape）
+  function stageLabelHtml(code) {
+    const c = code || "unknown";
+    return `${escapeHtml(stageName(c))} <span class="stage-code">${escapeHtml(c)}</span>`;
+  }
+  // 遠端存取時本頁 URL 需帶 ?token=（見 feedback/auth.py）；讀出後轉附給 list API。
+  // 本機（127.0.0.1）使用時無 token 也能動。
+  const ADMIN_TOKEN = new URLSearchParams(location.search).get("token") || "";
+  let allRows = [];   // 未篩選（統計用，limit 較大）
+  let tableRows = []; // 依目前篩選條件取得（表格用）
+  let expandedId = null;
+  let selectedIds = new Set(); // 勾選待刪除的回饋 id（載入新清單時會修剪成僅含當前結果）
+
+  function qs(params) {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== null && v !== undefined && v !== "") p.set(k, v);
+    }
+    if (ADMIN_TOKEN) p.set("token", ADMIN_TOKEN);
+    return p.toString();
+  }
+
+  async function fetchList(params) {
+    const res = await fetch("/admin/api/feedback/list?" + qs(params));
+    if (res.status === 403) throw new Error("存取被拒（403）：遠端存取請在網址加上 ?token=<FEEDBACK_ADMIN_TOKEN>。");
+    if (!res.ok) throw new Error("讀取失敗：HTTP " + res.status);
+    return res.json();
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function fmtTs(iso) {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString("zh-TW", { hour12: false });
+    } catch (e) { return iso; }
+  }
+
+  function renderStats() {
+    document.getElementById("totalCount").textContent = allRows.length + " 筆";
+
+    const stageCount = {};
+    const ratingCount = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "null": 0 };
+    for (const r of allRows) {
+      const stage = r.flow_stage || "unknown";
+      stageCount[stage] = (stageCount[stage] || 0) + 1;
+      const key = (r.rating === null || r.rating === undefined) ? "null" : String(r.rating);
+      if (key in ratingCount) ratingCount[key] += 1;
+    }
+
+    const stageHtml = Object.entries(stageCount)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<div class="stat-row"><span>${stageLabelHtml(k)}</span><span class="n">${v}</span></div>`)
+      .join("") || '<div class="empty">尚無資料</div>';
+    document.getElementById("stageStats").innerHTML = stageHtml;
+
+    const ratingHtml = ["1", "2", "3", "4", "5", "null"]
+      .map((k) => `<div class="stat-row"><span>${k === "null" ? "未評分" : k + " 分"}</span><span class="n">${ratingCount[k]}</span></div>`)
+      .join("");
+    document.getElementById("ratingStats").innerHTML = ratingHtml;
+
+    // 篩選下拉：以實際出現過的 stage 為主，未出現的已知 stage 也列出方便篩選
+    const stageSelect = document.getElementById("filterStage");
+    const current = stageSelect.value;
+    const stages = Array.from(new Set([...KNOWN_STAGES, ...Object.keys(stageCount)]));
+    stageSelect.innerHTML = '<option value="">全部</option>' +
+      stages.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(stageName(s))}（${escapeHtml(s)}）</option>`).join("");
+    stageSelect.value = current;
+  }
+
+  function renderTable() {
+    const wrap = document.getElementById("tableWrap");
+    if (tableRows.length === 0) {
+      wrap.innerHTML = '<div class="empty">沒有符合篩選條件的回饋。</div>';
+      return;
+    }
+    const allChecked = tableRows.length > 0 && tableRows.every((r) => selectedIds.has(r.id));
+    const head = `
+      <table>
+        <thead><tr>
+          <th class="check-col"><input type="checkbox" id="selectAll" title="全選/取消全選（當前篩選結果）" ${allChecked ? "checked" : ""}></th>
+          <th>時間</th><th>階段</th><th>評分</th><th>訊息</th><th>題目 ID</th><th>進度</th>
+        </tr></thead>
+        <tbody>`;
+    const bodyRows = tableRows.map((r) => {
+      const ratingCls = (r.rating === null || r.rating === undefined) ? "none" : "";
+      const ratingText = (r.rating === null || r.rating === undefined) ? "–" : r.rating;
+      const progress = (r.progress_total) ? `${r.progress_answered ?? 0}/${r.progress_total}` : "–";
+      const rowHtml = `
+        <tr class="row" data-id="${r.id}">
+          <td class="check-col"><input type="checkbox" class="row-check" data-id="${r.id}" ${selectedIds.has(r.id) ? "checked" : ""}></td>
+          <td>${escapeHtml(fmtTs(r.server_ts))}</td>
+          <td><span class="stage-pill">${stageLabelHtml(r.flow_stage)}</span></td>
+          <td><span class="rating-pill ${ratingCls}">${ratingText}</span></td>
+          <td class="msg-cell" title="${escapeHtml(r.message || "")}">${escapeHtml(r.message || "")}</td>
+          <td>${escapeHtml(r.question_id || "–")}</td>
+          <td>${escapeHtml(progress)}</td>
+        </tr>`;
+      if (expandedId === r.id) {
+        let raw = r.raw_json;
+        try { raw = JSON.stringify(JSON.parse(r.raw_json), null, 2); } catch (e) { /* 原樣顯示 */ }
+
+        // 頁面軌跡：中文名稱串接（原代碼括號附帶）；解析失敗時原樣顯示
+        let trailHtml = escapeHtml(r.stage_history || "");
+        try {
+          const hist = JSON.parse(r.stage_history);
+          if (Array.isArray(hist)) {
+            trailHtml = hist
+              .map((s) => `${escapeHtml(stageName(s))}<span class="stage-code">（${escapeHtml(s)}）</span>`)
+              .join(" → ");
+          }
+        } catch (e) { /* 原樣顯示 */ }
+
+        // 問診中的話帶題目 id 與進度（如「第 3/12 題，題目 pmh_dm」）。
+        // progress_answered 是「已答題數」：有 question_id（正在作答）時當前題號＝已答＋1；
+        // 沒有題目（如確認回答頁）則顯示「已答 X/Y 題」避免誤導。
+        const intakeBits = [];
+        if (r.progress_total) {
+          const answered = r.progress_answered ?? 0;
+          intakeBits.push(r.question_id
+            ? `第 ${escapeHtml(String(answered + 1))}/${escapeHtml(String(r.progress_total))} 題`
+            : `已答 ${escapeHtml(String(answered))}/${escapeHtml(String(r.progress_total))} 題`);
+        }
+        if (r.question_id) intakeBits.push(`題目 ${escapeHtml(r.question_id)}`);
+        const intakeLine = intakeBits.join("，");
+
+        // 當下頁面截圖：清單只帶 has_screenshot 旗標，圖片本體由專用端點按需載入。
+        // id 為後端整數，仍以 encodeURIComponent 防禦；遠端存取需轉附 token。
+        const shotUrl = `/admin/api/feedback/${encodeURIComponent(String(r.id))}/screenshot`
+          + (ADMIN_TOKEN ? `?token=${encodeURIComponent(ADMIN_TOKEN)}` : "");
+        const shotHtml = r.has_screenshot
+          ? `<img class="shot-thumb" src="${escapeHtml(shotUrl)}" data-shot-url="${escapeHtml(shotUrl)}" alt="當下頁面截圖（點擊放大）" tabindex="0" role="button">`
+          : `<div class="shot-none">（此筆無畫面截圖）</div>`;
+
+        return rowHtml + `
+        <tr class="detail-row"><td colspan="7">
+          <div class="page-block">
+            <div class="page-name">${escapeHtml(stageName(r.flow_stage || "unknown"))} <span class="stage-code">${escapeHtml(r.flow_stage || "unknown")}</span></div>
+            ${r.screen_title ? `<div class="page-meta">當時畫面標題：${escapeHtml(r.screen_title)}</div>` : ""}
+            ${intakeLine ? `<div class="page-meta">問診進度：${intakeLine}</div>` : ""}
+            <h3>當下頁面截圖（screenshot）</h3>
+            ${shotHtml}
+            <h3>病人當時看到的畫面內容（screen_text）</h3>
+            <pre class="screen-snapshot">${escapeHtml(r.screen_text || "（無畫面文字快照）")}</pre>
+          </div>
+          <div class="detail-block" style="margin-bottom: 12px;">
+            <h3>頁面軌跡（stage_history）</h3>
+            <div class="trail">${trailHtml}</div>
+          </div>
+          <div class="detail-block">
+            <h3>完整原始資料（raw_json）</h3>
+            <pre>${escapeHtml(raw)}</pre>
+          </div>
+        </td></tr>`;
+      }
+      return rowHtml;
+    }).join("");
+    wrap.innerHTML = head + bodyRows + "</tbody></table>";
+
+    wrap.querySelectorAll("tr.row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const id = Number(tr.getAttribute("data-id"));
+        expandedId = (expandedId === id) ? null : id;
+        renderTable();
+      });
+    });
+
+    // 截圖縮圖：點擊（或鍵盤 Enter/空白）開 lightbox 放大
+    wrap.querySelectorAll("img.shot-thumb").forEach((img) => {
+      const open = () => openLightbox(img.getAttribute("data-shot-url"), img);
+      img.addEventListener("click", open);
+      img.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      });
+    });
+
+    // 勾選框：stopPropagation 避免觸發列展開；change 同步 selectedIds
+    wrap.querySelectorAll("input.row-check").forEach((cb) => {
+      cb.addEventListener("click", (e) => e.stopPropagation());
+      cb.addEventListener("change", () => {
+        const id = Number(cb.getAttribute("data-id"));
+        if (cb.checked) selectedIds.add(id); else selectedIds.delete(id);
+        updateBulkUI();
+      });
+    });
+    const selectAll = document.getElementById("selectAll");
+    if (selectAll) {
+      selectAll.addEventListener("change", () => {
+        // 全選/取消全選只作用於「當前篩選結果」
+        if (selectAll.checked) tableRows.forEach((r) => selectedIds.add(r.id));
+        else tableRows.forEach((r) => selectedIds.delete(r.id));
+        renderTable();
+        updateBulkUI();
+      });
+    }
+  }
+
+  // ── 單/多選刪除 ──
+  const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
+  const confirmBar = document.getElementById("confirmBar");
+  const confirmText = document.getElementById("confirmText");
+
+  function updateBulkUI() {
+    const n = selectedIds.size;
+    deleteSelectedBtn.textContent = `刪除所選（${n}）`;
+    deleteSelectedBtn.disabled = n === 0;
+    if (n === 0) confirmBar.hidden = true; // 沒有選取就不該留著確認條
+    const selectAll = document.getElementById("selectAll");
+    if (selectAll) {
+      selectAll.checked = tableRows.length > 0 && tableRows.every((r) => selectedIds.has(r.id));
+    }
+  }
+
+  deleteSelectedBtn.addEventListener("click", () => {
+    confirmText.textContent = `確定刪除 ${selectedIds.size} 筆？此操作無法復原`;
+    confirmBar.hidden = false;
+  });
+  document.getElementById("cancelDeleteBtn").addEventListener("click", () => {
+    confirmBar.hidden = true;
+  });
+  document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const url = "/admin/api/feedback/delete" + (ADMIN_TOKEN ? `?token=${encodeURIComponent(ADMIN_TOKEN)}` : "");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) throw new Error("刪除失敗：HTTP " + res.status);
+    } catch (e) {
+      confirmText.textContent = e.message; // textContent 不解析 HTML，無 XSS 疑慮
+      return; // 確認條保留，顯示錯誤讓管理者重試
+    }
+    selectedIds.clear();
+    confirmBar.hidden = true;
+    updateBulkUI();
+    loadAll(); // 刪除成功 → 重新載入清單與統計
+  });
+
+  // ── 截圖放大 lightbox（單例重複使用）──
+  const lightbox = document.getElementById("shotLightbox");
+  const lightboxImg = document.getElementById("lightboxImg");
+  const lightboxClose = document.getElementById("lightboxClose");
+  const lightboxOpenRaw = document.getElementById("lightboxOpenRaw");
+  let lightboxReturnFocusEl = null; // 關閉後把焦點還給觸發的縮圖
+
+  function openLightbox(url, returnFocusEl) {
+    lightboxReturnFocusEl = returnFocusEl || null;
+    lightboxImg.src = url;
+    lightboxOpenRaw.href = url;
+    lightbox.hidden = false;
+    document.body.style.overflow = "hidden"; // 鎖背景捲動
+    lightboxClose.focus();
+  }
+
+  function closeLightbox() {
+    lightbox.hidden = true;
+    lightboxImg.removeAttribute("src"); // 清空避免下次開啟殘影
+    lightboxOpenRaw.removeAttribute("href");
+    document.body.style.overflow = "";
+    if (lightboxReturnFocusEl) {
+      lightboxReturnFocusEl.focus();
+      lightboxReturnFocusEl = null;
+    }
+  }
+
+  // 點覆蓋層任意處（含圖片本身、✕ 鈕，事件冒泡）都關；「開原圖」連結例外
+  lightbox.addEventListener("click", (e) => {
+    if (e.target !== lightboxOpenRaw) closeLightbox();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !lightbox.hidden) closeLightbox();
+  });
+
+  async function loadAll() {
+    document.getElementById("tableWrap").innerHTML = '<div class="loading">載入中…</div>';
+    try {
+      allRows = await fetchList({ limit: 2000 });
+    } catch (e) {
+      allRows = [];
+      document.getElementById("stageStats").innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
+    }
+    renderStats();
+    await loadTable();
+  }
+
+  // ── 時間篩選 ──
+  // server_ts 存的是 UTC ISO；datetime-local 輸入是「本地時間」，
+  // 用 new Date(value)（本地解讀）→ toISOString()（UTC）轉換後才送後端。
+  function timeParams() {
+    const params = {};
+    const sinceV = document.getElementById("filterSince").value;
+    const untilV = document.getElementById("filterUntil").value;
+    if (sinceV) params.since = new Date(sinceV).toISOString();
+    if (untilV) params.until = new Date(untilV).toISOString();
+    return params;
+  }
+
+  // Date → datetime-local 的 value 格式（本地時間 "YYYY-MM-DDTHH:MM"）
+  function toLocalInputValue(d) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function setTimeRange(sinceDate, untilDate) {
+    document.getElementById("filterSince").value = sinceDate ? toLocalInputValue(sinceDate) : "";
+    document.getElementById("filterUntil").value = untilDate ? toLocalInputValue(untilDate) : "";
+    loadTable();
+  }
+
+  async function loadTable() {
+    const stage = document.getElementById("filterStage").value;
+    const ratingRaw = document.getElementById("filterRating").value;
+    // rating 直接交給後端（含 "none"=未評分，SQL 層 rating IS NULL），不做前端過濾
+    const params = { limit: 200, flow_stage: stage, rating: ratingRaw, ...timeParams() };
+    try {
+      tableRows = await fetchList(params);
+    } catch (e) {
+      tableRows = [];
+      document.getElementById("tableWrap").innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
+      return;
+    }
+    // 修剪選取集合：只保留仍在當前篩選結果中的 id，避免誤刪看不見的列
+    const visible = new Set(tableRows.map((r) => r.id));
+    selectedIds = new Set([...selectedIds].filter((id) => visible.has(id)));
+    renderTable();
+    updateBulkUI();
+  }
+
+  document.getElementById("filterStage").addEventListener("change", loadTable);
+  document.getElementById("filterRating").addEventListener("change", loadTable);
+  document.getElementById("refreshBtn").addEventListener("click", loadAll);
+  document.getElementById("applyTimeBtn").addEventListener("click", loadTable);
+  document.getElementById("quickTodayBtn").addEventListener("click", () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
+    setTimeRange(start, end);
+  });
+  document.getElementById("quick7dBtn").addEventListener("click", () => {
+    const now = new Date();
+    setTimeRange(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), null);
+  });
+  document.getElementById("quickAllBtn").addEventListener("click", () => setTimeRange(null, null));
+
+  loadAll();
+</script>
+</body>
+</html>

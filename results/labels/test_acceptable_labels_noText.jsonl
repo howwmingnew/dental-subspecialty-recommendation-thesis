@@ -1,0 +1,17 @@
+{"test_idx": 12, "acceptable": ["一般行政/櫃檯事務", "家庭牙科", "牙周病科"]}
+{"test_idx": 18, "acceptable": ["口腔顎面外科", "牙髓病科"]}
+{"test_idx": 49, "acceptable": ["家庭牙科", "牙周病科", "特殊需求牙科"]}
+{"test_idx": 58, "acceptable": ["家庭牙科", "牙周病科", "牙髓病科"]}
+{"test_idx": 65, "acceptable": ["一般行政/櫃檯事務", "特殊需求牙科"]}
+{"test_idx": 72, "acceptable": ["家庭牙科", "牙周病科", "牙髓病科"]}
+{"test_idx": 89, "acceptable": ["家庭牙科", "牙周病科"]}
+{"test_idx": 94, "acceptable": ["贋復假牙科", "齒顎矯正科"]}
+{"test_idx": 104, "acceptable": ["口腔顎面外科", "家庭牙科", "牙髓病科"]}
+{"test_idx": 110, "acceptable": ["家庭牙科", "牙周病科"]}
+{"test_idx": 116, "acceptable": ["贋復假牙科", "齒顎矯正科"]}
+{"test_idx": 119, "acceptable": ["家庭牙科", "牙周病科", "牙髓病科"]}
+{"test_idx": 120, "acceptable": ["家庭牙科", "牙髓病科"]}
+{"test_idx": 127, "acceptable": ["口腔顎面外科", "家庭牙科", "牙髓病科"]}
+{"test_idx": 131, "acceptable": ["家庭牙科", "牙周病科"]}
+{"test_idx": 135, "acceptable": ["口腔顎面外科", "齒顎矯正科"]}
+{"test_idx": 139, "acceptable": ["口腔顎面外科", "家庭牙科"]}

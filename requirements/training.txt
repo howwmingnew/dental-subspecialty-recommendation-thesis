@@ -1,0 +1,12 @@
+# Gemma 4 E2B Fine-Tuning 依賴
+# 方案一（推薦）：Unsloth — 更快、更省 VRAM
+unsloth[colab-new]
+
+# 方案二：標準 HuggingFace PEFT（若 Unsloth 安裝失敗）
+# torch>=2.2.0
+# transformers>=4.46.0
+# peft>=0.13.0
+# trl>=0.12.0
+# datasets>=3.0.0
+# accelerate>=1.0.0
+# bitsandbytes>=0.44.0

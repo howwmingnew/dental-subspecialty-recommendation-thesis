@@ -1,0 +1,4 @@
+{"split": "test", "idx_in_clean_split": 108, "from": "家庭牙科", "to": "一般行政/櫃檯事務", "date": "2026-05-29", "source": "clinician"}
+{"split": "test", "idx_in_clean_split": 28, "from": "家庭牙科", "to": "口腔顎面外科", "date": "2026-05-29", "source": "clinician"}
+{"split": "test", "idx_in_clean_split": 129, "from": "家庭牙科", "to": "牙髓病科", "date": "2026-05-30", "source": "clinician"}
+{"split": "test", "idx_in_clean_split": 43, "from": "口腔顎面外科", "to": "特殊需求牙科", "date": "2026-05-31", "source": "user-review(researcher)"}

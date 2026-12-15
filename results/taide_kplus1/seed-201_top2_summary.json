@@ -1,0 +1,12 @@
+{
+  "run_name": "seed-201",
+  "adapter": "taide-12b-dental-kplus1-clean-seed-201-best-acc",
+  "n_in_scope": 142,
+  "in_scope_top1": 126,
+  "in_scope_top2": 139,
+  "in_scope_top1_acc": 0.8873,
+  "in_scope_top2_acc": 0.9789,
+  "n_oos": 400,
+  "oos_recall_top1": 0.9875,
+  "oos_recall_top2": 1.0
+}
